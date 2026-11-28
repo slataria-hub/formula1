@@ -20,9 +20,16 @@ def prepare(raw,meta,media,registry,flags,receipt,pin):
     if (r['independentVerification'],r['rightsDecision'])!=('passed','approved') or any(not isinstance(r[k],str) or not r[k].strip() for k in ('owner','architect','evidenceReference')):raise ValueError('independent review absent')
     expected={'officialSha256':sha(raw),'draftManifestSha256':sha(meta),'mediaSha256':sha(media),'candidateRightsSha256':sha(registry),'flagsSha256':sha(flags)}
     if any(r[k]!=v for k,v in expected.items()):raise ValueError('reviewed inputs changed')
+    return project_verified(raw,meta,media,registry,flags,r['sourceDataCommit'],pin,receipt)
+
+def project_verified(raw,meta,media,registry,flags,source_commit,review_sha,receipt):
+    # Internal projection only. Manual prepare() checks external receipt; automatic caller
+    # must enforce owner policy and independent review, and release gate requires attestation.
+    commit_id(source_commit);require_id(review_sha)
+    if sha(receipt)!=review_sha:raise ValueError('review bytes mismatch')
     d=verify_draft(raw,parse_json(meta));old=parse_json(meta)
     approved=canon(dict(d,datasetStatus='verified'))
-    new_meta=canon(dict(old,datasetStatus='verified',publicationAuthorized=True,independentVerification='passed',officialSha256=sha(approved),sportsSha256=sports_digest(parse_json(approved)),independentReviewSha256=pin,sourceDataCommit=r['sourceDataCommit']))
+    new_meta=canon(dict(old,datasetStatus='verified',publicationAuthorized=True,independentVerification='passed',officialSha256=sha(approved),sportsSha256=sports_digest(parse_json(approved)),independentReviewSha256=review_sha,sourceDataCommit=source_commit))
     verified,m=approved_data(approved,new_meta)
     reader=csv.DictReader(io.StringIO(registry.decode('utf-8-sig'))); rows=list(reader)
     if not rows or any(x.get('candidateEligible')!='YES' or x.get('reviewDecision')!='eligible_after_approval' for x in rows):raise ValueError('candidate contains excluded or unreviewed objects')

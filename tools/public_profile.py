@@ -77,7 +77,111 @@ def prepare(official,media,register,archive,output):
         if tmp.exists():shutil.rmtree(tmp)
     return len(rows)
 
+def exact_circuit_sources(source, wanted, previous):
+    """Resolve the new release tag and verify exact Git blobs, reusing identical images.
+    Source provenance is not itself release authorization. No photo/logo discovery.
+    """
+    from urllib.request import Request, urlopen
+    from fetch_f1db import retry
+    from collect_media import check_svg, uri
+    api='https://api.github.com/repos/f1db/f1db/'
+    rawbase='https://raw.githubusercontent.com/f1db/f1db/'
+    def get(url, limit, authenticated=False):
+        def read():
+            req=Request(url,headers={'User-Agent':'F1Analytics-circuit-review/1.0','Accept':'application/vnd.github+json' if authenticated else 'application/octet-stream'})
+            if authenticated:
+                import os
+                token=os.environ.get('F1DB_GITHUB_TOKEN','')
+                if token:req.add_unredirected_header('Authorization','Bearer '+token)
+            with urlopen(req,timeout=30) as f:
+                if f.geturl()!=url:raise ValueError('unexpected circuit source redirect')
+                b=f.read(limit+1)
+            if len(b)>limit:raise ValueError('source response too large')
+            return b
+        return retry(read,attempts=2)
+    def blob(b):return hashlib.sha1(f'blob {len(b)}\0'.encode()+b).hexdigest()
+    tag=source['revision']
+    if not re.fullmatch(r'v\d+\.\d+\.\d+',tag):raise ValueError('invalid F1DB release tag')
+    commit=parse_json(get(api+'commits/'+tag,2_000_000,True))['sha']
+    if not re.fullmatch(r'[0-9a-f]{40}',commit):raise ValueError('source commit invalid')
+    tree=parse_json(get(api+'git/trees/'+commit+'?recursive=1',30_000_000,True))
+    if tree.get('truncated') is not False:raise ValueError('source tree truncated')
+    entries={x['path']:x for x in tree['tree'] if x['type']=='blob' and x.get('mode')=='100644'}
+    # Exact original license text; changed license requires independent review.
+    expected_license=parse_json(SOURCE.read_bytes())['licenseBlob']
+    if entries['LICENSE']['sha']!=expected_license:raise ValueError('source license changed; independent review required')
+    license_bytes=get(rawbase+commit+'/LICENSE',1_000_000)
+    readme=get(rawbase+commit+'/README.md',1_000_000)
+    if blob(license_bytes)!=expected_license or blob(readme)!=entries['README.md']['sha'] or b'Jules Roy' not in readme or b'Creative Commons Attribution 4.0 International License' not in readme:raise ValueError('source license/attribution not verified')
+    items={};proof={};missing=[]
+    for k in sorted(wanted):
+        if not re.fullmatch(r'[a-z0-9-]+',k):raise ValueError('invalid layout key')
+        path='src/assets/circuits/black/'+k+'.svg';entry=entries.get(path)
+        if not entry:missing.append(k);continue
+        old=previous.get(k);oldb=base64.b64decode(old['src'].split(',',1)[1],validate=True) if old else None
+        if oldb is not None and blob(oldb)==entry['sha']:
+            b=check_svg(oldb);item=old
+        else:
+            b=check_svg(get(rawbase+commit+'/'+path,1_000_000));
+            if blob(b)!=entry['sha']:raise ValueError('layout blob mismatch')
+            item=dict(src=uri(b,'svg+xml'),source='https://github.com/f1db/f1db/blob/'+commit+'/'+path,author='F1DB / Jules Roy',license='CC BY 4.0',licenseUrl='https://creativecommons.org/licenses/by/4.0/')
+        items[k]=item;proof[k]={'sourceCommit':commit,'gitBlob':entry['sha'],'sha256':sha(b),'licenseBlob':expected_license,'readmeBlob':entries['README.md']['sha'],'sameBytes':oldb==b}
+    return items,proof,missing
+
+
+def refresh(official, archive, previous_official, previous_media, previous_registry, previous_flags, previous_manifest, *, verify_source=False):
+    """Prepare a candidate from previously approved bytes and exact new archive.
+    No new image is granted rights; missing layouts are explicitly reported.
+    The original first-release review/CLI remains intact.
+    """
+    from pages_release import rights_check, media_manifest
+    from activate_update import draft
+    from media_catalog import inventory
+    d=draft(official);old=parse_json(previous_official);pack=parse_json(previous_media)
+    source=exact_source(d);oldsource=exact_source(old)
+    if old.get('datasetStatus')!='verified' or parse_json(previous_manifest)!=media_manifest(previous_media,previous_registry,previous_flags,previous_official,oldsource['revision'],old['schemaVersion']):
+        raise ValueError('previous media manifest mismatch')
+    if b'export const FLAGS={};' not in previous_flags or b'data:image/' in previous_flags or pack['photos'] or pack['logos']:
+        raise ValueError('only previously approved circuits-only profile is supported')
+    rights=rights_check(previous_media,previous_flags,previous_registry,old)
+    archive=resolve_archive(source,archive); t=targets(d,archive,source)
+    # Retain exact approved image bytes and provenance. Do not reuse an unknown layout ID.
+    # Existing layouts may have changed geometry under the same ID; new source proof is required
+    # for every target SVG, including unchanged IDs, before this candidate may be approved.
+    known=set(pack['circuits']); wanted=set(t['layouts']);missing=sorted(wanted-known); proof={}
+    items={k:pack['circuits'][k] for k in sorted(known&wanted)}
+    if verify_source:items,proof,missing=exact_circuit_sources(source,wanted,pack['circuits'])
+    subset=dict(pack,photos={},logos={},circuits=items,
+                eventLayouts={k:v for k,v in t['eventLayouts'].items() if v[2] in items},countryCodes=t['countryCodes'])
+    raw=json.dumps(subset,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()
+    rows=[]
+    for e in inventory(raw,previous_flags):
+        k=(e['objectType'],e['objectId']);oldrow=rights.get(k)
+        r=dict(e,publicAllowed='NO',candidateEligible='NO',reviewDecision='additional_review_required_excluded',reviewGroup=sha((e['sha256']+'\0'+e['source']).encode()),evidence='https://github.com/f1db/f1db/releases/tag/'+source['revision']+' ; archive SHA-256 '+source['sha256'])
+        if e['objectType']=='circuits' and e['objectId'] in proof:
+            z=proof[e['objectId']];r.update(verificationStatus='source_bytes_verified_pending_release_approval',candidateEligible='YES',reviewDecision='eligible_after_approval',evidence='https://github.com/f1db/f1db/blob/'+z['sourceCommit']+'/src/assets/circuits/black/'+e['objectId']+'.svg ; '+json.dumps(z,sort_keys=True,separators=(',',':')),attribution=(oldrow['attribution'] if oldrow and z['sameBytes'] else f"{e['objectId']} — F1DB / Jules Roy; CC BY 4.0; {e['source']}; https://creativecommons.org/licenses/by/4.0/; unchanged SVG embedded as data URI."))
+        elif oldrow and e['objectType']=='circuits':
+            r.update(attribution=oldrow['attribution'],verificationStatus='prior_bytes_approved_new_source_check_pending',evidence=oldrow.get('evidence',oldrow['source'])+' ; verify exact new tag SVG')
+        elif e['objectType']=='countryCodeMapping':
+            r.update(verificationStatus='archive_mapping_verified_pending_release_approval',candidateEligible='YES',reviewDecision='eligible_after_approval')
+        rows.append(r)
+    binding=dict(version=1,mediaSha256=sha(raw),officialSha256=sha(official),rightsReviewed=False,reviewReference='F1-012.5 refresh; new-tag SVG rights pending')
+    media_info(raw,d,binding,rehearsal=True,official_sha=sha(official))
+    report=dict(status='MEDIA_CANDIDATE_ONLY' if verify_source and not missing and not t['unmappedEvents'] else 'BLOCKED_MEDIA_REVIEW',sourceProof=proof,sourceTag=source['revision'],archiveSha256=source['sha256'],previousMediaSha256=sha(previous_media),mediaSha256=sha(raw),officialSha256=sha(official),missingLayouts=missing,unmappedEvents=t['unmappedEvents'],publicationAuthorized=False)
+    return raw,csv_data(rows),binding,report
+
 def main():
+    import sys
+    if len(sys.argv)>1 and sys.argv[1]=='refresh':
+        p=argparse.ArgumentParser(description='DRAFT refresh only');
+        for k in ('official','archive','previous-official','previous-media','previous-registry','previous-flags','previous-manifest','output'):p.add_argument('--'+k,required=True)
+        p.add_argument('--verify-source',action='store_true');a=p.parse_args(sys.argv[2:]);out=private_path(a.output)
+        try:
+            raw,reg,binding,report=refresh(Path(a.official).read_bytes(),a.archive,*(Path(getattr(a,k)).read_bytes() for k in ('previous_official','previous_media','previous_registry','previous_flags','previous_manifest')),verify_source=a.verify_source)
+            out.mkdir(parents=True,exist_ok=False)
+            for n,b in [('visual-media.json',raw),('rights-register-candidate.csv',reg),('rehearsal-binding.json',json.dumps(binding,indent=2).encode()),('refresh-report.json',json.dumps(report,indent=2).encode())]:(out/n).write_bytes(b)
+            print('MEDIA_REFRESH_REVIEW_REQUIRED');return 0
+        except Exception as e:print('MEDIA_REFRESH_BLOCKED:',type(e).__name__);return 1
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--official',required=True);p.add_argument('--media',required=True);p.add_argument('--register',required=True);p.add_argument('--archive',required=True);p.add_argument('--output',required=True);a=p.parse_args()
     try:print('PUBLIC_PROFILE_CANDIDATE_ONLY:',prepare(a.official,a.media,a.register,a.archive,a.output),'rows; no approval or upload');return 0
     except Exception as e:print('PUBLIC_PROFILE_BLOCKED:',type(e).__name__);return 1

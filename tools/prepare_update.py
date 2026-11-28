@@ -52,9 +52,10 @@ def user_payload(store, old, new):
     return user
 
 
-def prepare(baseline, output, cache, *, timeout=30, release_json=None, local_archive=None, user=None, as_of=None):
+def prepare(baseline, output, cache, *, timeout=30, release_json=None, local_archive=None, user=None, as_of=None, observed_asset=None):
     output=Path(output).resolve(); private=(ROOT/'private').resolve()
     if private not in output.parents:raise ValueError('output must be a new directory under project private/')
+    if observed_asset is not None and (release_json or local_archive):raise ValueError('cannot mix observed metadata with offline fixtures')
     if bool(release_json)!=bool(local_archive):raise ValueError('offline mode requires both metadata and local archive')
     output.mkdir(parents=True,exist_ok=False)
     report=dict(status='blocked',publicationAuthorized=False,activated=False,stage='baseline',mode='offline' if release_json else 'live',userCheck='not supplied')
@@ -64,12 +65,16 @@ def prepare(baseline, output, cache, *, timeout=30, release_json=None, local_arc
             raise ValueError('nonempty structurally valid F1DB baseline required')
         report['baselineSha256']=hashlib.sha256(Path(baseline).read_bytes()).hexdigest()
         report['stage']='fetch'
-        asset=release_asset(read(release_json)) if release_json else latest(timeout)
+        asset=observed_asset if observed_asset is not None else release_asset(read(release_json)) if release_json else latest(timeout)
         archive,state=acquire(asset,cache,timeout,local_archive)
         report['release']=dict(asset,result=state)
         print('RELEASE',asset['tag'],state,flush=True)
         report['stage']='import'
-        raw,imported=import_archive(archive,from_season=min(e['season'] for e in old['events']),as_of=as_of,revision=asset['tag'])
+        years={e['season'] for e in old['events']}
+        begun={e['season'] for e in old['events'] if any(s['status']=='final' for s in e['sessions'])}
+        # Start only at new/calendar-only seasons or years already using the explicit roster IDs.
+        roster_since=min([max(years)+1,*sorted(years-begun),*(r['season'] for r in old.get('entrants',[]) if r['id'].startswith('entrant:f1db-'))])
+        raw,imported=import_archive(archive,from_season=min(years),as_of=as_of,revision=asset['tag'],roster_since=roster_since)
         if imported['archiveSha256']!=asset['sha256']:raise ValueError('archive changed between verification and import')
         write_new(output/'import-report.json',imported)
         report['stage']='historical reconciliation'
