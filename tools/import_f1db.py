@@ -69,7 +69,7 @@ def standing_row(r, key, wins):
         if text is None: raise ValueError('unsupported standing position: '+repr(r['positionText']))
     return dict(entityId=ident(r[key]),position=p,positionText=text,points=float(r['points']),wins=wins)
 
-def import_archive(path, season=None, from_season=2000, to_season=None, as_of=None, revision=None):
+def import_archive(path, season=None, from_season=2000, to_season=None, as_of=None, revision=None, roster_since=None):
     path=Path(path); digest=hashlib.sha256(path.read_bytes()).hexdigest(); revision=revision or KNOWN.get(digest)
     sid='f1db:archive-'+digest
     # Stable local observation timestamp for re-importing the same file. Not a release timestamp.
@@ -167,6 +167,36 @@ def import_archive(path, season=None, from_season=2000, to_season=None, as_of=No
                 if Counter(tuple(sorted(r.items())) for r in expected)!=Counter(tuple(sorted(r.items())) for r in actual):
                     report['warnings'].append(f'{year}: season {kind} standings differ from latest round; retained round snapshot; requires reconciliation')
                     report.setdefault('standingConflicts',[]).append(dict(season=year,kind=kind+'s',latestRound=latest['afterRound'],seasonRows=expected,roundRows=actual))
+        # Future/new-season rosters are source data, not fabricated results. Historic baseline
+        # import is unchanged unless the caller explicitly selects a dynamic roster boundary.
+        if roster_since is not None:
+            roster_years={y for y in selected if y>=roster_since}
+            calendar_rounds=defaultdict(set)
+            for e in events:calendar_rounds[int(e['year'])].add(int(e['round']))
+            names=set(z.namelist());required={'f1db-seasons-entrants-drivers.csv','f1db-seasons-entrants-constructors.csv','f1db-entrants.csv'}
+            if roster_years and required<=names:
+                entrant_names=unique_index(rows(z,'entrants'),'id');teams_by_entry=set();periods=defaultdict(set)
+                for rr in rows(z,'seasons-entrants-constructors'):
+                    y=int(rr['year'])
+                    if y in roster_years:
+                        key=(y,rr['entrantId'],rr['constructorId']);teams_by_entry.add(key);used_t.add(rr['constructorId'])
+                for rr in rows(z,'seasons-entrants-drivers'):
+                    y=int(rr['year'])
+                    if y not in roster_years or rr['testDriver']=='true':continue
+                    key=(y,rr['entrantId'],rr['constructorId'])
+                    if key not in teams_by_entry:raise ValueError('season entrant/constructor mismatch')
+                    used_d.add(rr['driverId']);used_t.add(rr['constructorId'])
+                    # Unknown rounds are not manufactured from a season listing.
+                    rounds={int(x) for x in rr['rounds'].split(';') if x}
+                    if not rounds<=calendar_rounds[y]:raise ValueError('roster round absent from calendar')
+                    periods[key].update(rounds)
+                for (y,en,co),rr in sorted(periods.items()):
+                    if not rr:continue
+                    # Emit stable per-round entries; later source additions never extend old IDs.
+                    # The model's entrant field is optional; use one record for each observed round.
+                    for rd in sorted(rr):
+                        data.setdefault('entrants',[]).append(dict(id=f'entrant:f1db-{y}-{en}-{co}-r{rd:02d}',name=entrant_names[en]['name'],constructorId=ident(co),season=y,fromRound=rd,toRound=rd,sourceIds=[sid]))
+                report['rosterYears']=sorted(roster_years)
         def base(r): return dict(id=ident(r['id']),name=r['name'],aliases=[dict(provider='F1DB',externalId=r['id'])],sourceIds=[sid])
         def country(cid,field): return countries[cid][field] if cid else None
         for k in sorted(used_d):

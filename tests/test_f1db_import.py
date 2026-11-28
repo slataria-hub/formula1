@@ -44,12 +44,18 @@ class CoreTests(unittest.TestCase):
     def test_future_season_without_hardcoded_year(self):
         # Synthetic new year, no results. No dependency on the downloaded archive.
         tables={
-          'races':(['id','year','round','date','grandPrixId','circuitId','qualifyingDate','sprintRaceDate','sprintQualifyingDate','sprintQualifyingFormat'],[dict(id='1',year='2027',round='1',date='2027-03-07',grandPrixId='test-gp',circuitId='test-circuit',qualifyingDate='2027-03-06')]),
+          'races':(['id','year','round','date','grandPrixId','circuitId','qualifyingDate','sprintRaceDate','sprintQualifyingDate','sprintQualifyingFormat'],[dict(id='1',year='2027',round='1',date='2027-03-07',grandPrixId='test-gp',circuitId='test-circuit',qualifyingDate='2027-03-06'),dict(id='2',year='2028',round='1',date='2028-03-05',grandPrixId='test-gp',circuitId='test-circuit',qualifyingDate='2028-03-04')]),
           'grands-prix':(['id','fullName'],[dict(id='test-gp',fullName='Synthetic Grand Prix')]),
           'drivers':(['id'],[]),'constructors':(['id'],[]),
           'circuits':(['id','name','fullName','countryId','placeName'],[dict(id='test-circuit',name='Test',fullName='Test Circuit',countryId='test-country',placeName='Test')]),
           'countries':(['id','name'],[dict(id='test-country',name='Test Country')]),
         }
+        tables['drivers']=(['id','name','firstName','lastName','dateOfBirth','nationalityCountryId'],[dict(id='new-driver',name='New Driver',firstName='New',lastName='Driver',dateOfBirth='2000-01-01',nationalityCountryId='test-country')])
+        tables['constructors']=(['id','name','countryId'],[dict(id='new-team',name='New Team',countryId='test-country')])
+        tables['countries']=(['id','name','demonym'],[dict(id='test-country',name='Test Country',demonym='Test')])
+        tables['entrants']=(['id','name'],[dict(id='new-entrant',name='New Team')])
+        tables['seasons-entrants-constructors']=(['year','entrantId','constructorId'],[dict(year=y,entrantId='new-entrant',constructorId='new-team') for y in (2027,2028)])
+        tables['seasons-entrants-drivers']=(['year','entrantId','constructorId','driverId','rounds','testDriver'],[dict(year=y,entrantId='new-entrant',constructorId='new-team',driverId='new-driver',rounds='1',testDriver='false') for y in (2027,2028)])
         for t in ['race-results','qualifying-results','sprint-race-results','sprint-qualifying-results','driver-standings','constructor-standings','fastest-laps']:
             tables['races-'+t]=(['year','raceId'],[])
         for t in ['driver','constructor']:tables['seasons-'+t+'-standings']=(['year'],[])
@@ -57,7 +63,8 @@ class CoreTests(unittest.TestCase):
             p=Path(d)/'future.zip'
             with zipfile.ZipFile(p,'w') as z:
                 for t,(fields,records) in tables.items():z.writestr('f1db-'+t+'.csv',csv_bytes(fields,records))
-            data,report=import_archive(p,from_season=2027,as_of=date(2027,1,1));self.assertEqual(report['selectedSeasons'],[2027]);self.assertEqual(data['events'][0]['status'],'scheduled');self.assertFalse(data['events'][0]['sessions'][0]['results']);self.assertEqual(data['events'][0]['id'],'2027-R01')
+            data,report=import_archive(p,from_season=2027,as_of=date(2027,1,1));self.assertEqual(report['selectedSeasons'],[2027,2028]);self.assertEqual(data['events'][1]['id'],'2028-R01');self.assertEqual(data['events'][1]['status'],'scheduled');self.assertFalse(data['events'][1]['sessions'][0]['results']);self.assertEqual(data['events'][0]['status'],'scheduled');self.assertFalse(data['events'][0]['sessions'][0]['results']);self.assertEqual(data['events'][0]['id'],'2027-R01')
+            roster,_=import_archive(p,from_season=2027,as_of=date(2027,1,1),roster_since=2027);self.assertEqual(len(roster['entrants']),2);self.assertEqual(roster['drivers'][0]['id'],'f1db:new-driver');self.assertEqual(roster['constructors'][0]['id'],'f1db:new-team');self.assertEqual([e['season'] for e in roster['entrants']],[2027,2028]);self.assertFalse(validate(roster))
             late,_=import_archive(p,from_season=2027,as_of=date(2027,3,8));self.assertEqual(late['events'][0]['status'],'unknown');self.assertEqual(late['events'][0]['sessions'][0]['status'],'pending_results')
             with self.assertRaisesRegex(ValueError,'missing requested'):import_archive(p,season=2026)
 

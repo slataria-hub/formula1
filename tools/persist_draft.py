@@ -134,9 +134,8 @@ class Store:
         tree = self.git('mktree', data=tree_input).decode().strip()
         args = ['commit-tree', tree] + (['-p', expected] if expected else [])
         commit = self.git(*args, data=('F1 DRAFT '+meta['release']['tag']+'\n').encode()).decode().strip()
-        # Exact lease is compare-and-swap, including empty ref on first creation. The new commit
-        # always has the expected remote head as its sole parent: no history rewrite.
-        self.git('push', '--force-with-lease='+REF+':'+(expected or ''), 'origin', commit+':'+REF)
+        # The new commit extends the exact observed head. Ordinary fast-forward push only.
+        self.git('push', 'origin', commit+':'+REF)
         if self.remote_head() != commit:
             raise ValueError('remote head changed after push; inspect f1-data before retry')
         return commit
