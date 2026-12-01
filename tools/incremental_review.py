@@ -15,6 +15,7 @@ from compare_sources import norm, key
 from check_update import check_update
 from fetch_f1db import retry
 from activate_update import json_bytes, parse
+import cloud02_verifier as cv
 
 BASE = 'https://api.jolpi.ca/ergast/f1/'
 KINDS = {'race':('results','Results'), 'qualifying':('qualifying','QualifyingResults'), 'sprint':('sprint','SprintResults')}
@@ -152,25 +153,23 @@ def millis(s):
     if not s:return None
     parts=s.split(':');return int(sum(Decimal(x)*60**(len(parts)-1-i) for i,x in enumerate(parts))*1000)
 
-def review(old,new,client=None):
+def review(old,new,client=None,*,diagnostics=False):
     plan=delta(old,new);client=client or Jolpica();issues=list(plan['reviewRequired'])+list(plan['compatibilityErrors']);checks=[]
-    drivers=collections.defaultdict(list); teams=collections.defaultdict(list)
-    for d in new['drivers']:drivers[key(d)].append(d['id'])
-    for t in new['constructors']:teams[norm(t['name'])].append(t['id'])
-    def driver(r):
-        d=r['Driver'];k=(norm(d['givenName']+' '+d['familyName']),d['dateOfBirth']);ids=drivers[k]
-        if len(ids)!=1:raise ValueError('driver crosswalk ambiguous or missing')
-        return ids[0]
-    def team(r):
-        ids=teams[norm(r['Constructor']['name'])]
-        if len(ids)!=1:raise ValueError('constructor crosswalk ambiguous or missing')
-        return ids[0]
+    cw=cv.Crosswalk(old,new); field_findings=[]
+    def driver(r):return cw.driver(r)
+    def team(r):return cw.team(r)
     def check(label,fn):
         try:
             count=fn();checks.append({'target':label,'status':'PASS','compared':count})
         except Exception as exc:
-            # No raw payload, no URLs containing credentials, no traceback in public workflow logs.
-            checks.append({'target':label,'status':'BLOCKED','reason':type(exc).__name__+': '+str(exc)[:180] if isinstance(exc,ValueError) else type(exc).__name__})
+            if isinstance(exc,cv.ReviewError):code=exc.code
+            elif isinstance(exc,(HTTPError,URLError,TimeoutError,ConnectionError)):code='SOURCE_UNAVAILABLE'
+            elif isinstance(exc,ValueError) and str(exc).startswith('OFFLINE_CACHE_'):code='SOURCE_UNAVAILABLE'
+            elif isinstance(exc,ValueError) and str(exc)=='independent session endpoint unavailable':code='UNSUPPORTED_CHECK'
+            elif isinstance(exc,ValueError) and str(exc).endswith(' mismatch'):code='FIELD_MISMATCH'
+            elif isinstance(exc,(KeyError,TypeError)):code='SOURCE_INVALID'
+            else:code='CHECK_FAILED'
+            checks.append({'target':label,'status':'BLOCKED','code':code,'reason':code})
     def eq(a,b,label):
         if a!=b:raise ValueError(label+' mismatch')
     events={e['id']:e for e in new['events']};snap={(s['season'],s['afterRound'],s['kind']):s for s in new['standings']};fast={x['sessionId']:x for x in new['fastestLaps']}
@@ -183,54 +182,19 @@ def review(old,new,client=None):
         return len(expected)
     def session(eid,kind):
         if kind not in KINDS:raise ValueError('independent session endpoint unavailable')
-        e=events[eid];s=next(x for x in e['sessions'] if x['kind']==kind);endpoint,field=KINDS[kind];rr=client.pages(f"{e['season']}/{e['round']}/{endpoint}",'RaceTable','Races');rows=[]
+        e=events[eid];ss=next(x for x in e['sessions'] if x['kind']==kind);endpoint,field=KINDS[kind];rr=client.pages(f"{e['season']}/{e['round']}/{endpoint}",'RaceTable','Races');rows=[]
         for r in rr:
             eq(r['season'],str(e['season']),'season');eq(int(r['round']),e['round'],'round');eq(r['date'],e['date'],'date');eq(norm(r['raceName']),norm(e['name']),'race name');rows.extend(r[field])
-        by={driver(r):r for r in rows};eq(len(by),len(rows),'driver duplicates');eq(set(by),{r['driverId'] for r in s['results']},'session coverage')
-        for z in s['results']:
-            r=by[z['driverId']];eq(team(r),z['constructorId'],'constructor identity')
-            # Only explicit independent classification markers; penalties/DSQ remain manual.
-            pt=r.get('positionText','');status=r.get('status','')
-            if z['classified'] is True and z['position'] is not None:
-                eq(int(r['position']),z['position'],'position')
-                if pt: eq(pt,str(z['position']),'classified position text')
-                if z['status'] not in ('finished','retired'):raise ValueError('exceptional classified result')
-            elif kind in ('race','sprint') and z['classified'] is False and z['position'] is None:
-                marker={'retired':'R','dns':'W','not_classified':'N'}.get(z['status'])
-                if marker is None or pt!=marker:raise ValueError('independent nonclassification differs or requires review')
-            else:raise ValueError('exceptional classification requires review')
-            if kind in ('race','sprint'):
-                eq(Decimal(r['points']),Decimal(str(z['points'])),'points');eq(int(r['laps']),z['laps'],'laps');eq(int(r['grid']),z['gridPosition'],'grid')
-                if z.get('timeMs') is not None:
-                    v=r.get('Time',{}).get('millis');eq(int(v) if v is not None else None,z['timeMs'],'race time')
-                if z.get('gapMs') is not None and z['position']!=1:
-                    t=r.get('Time',{}).get('time','');eq(millis(t[1:]) if t.startswith('+') else None,z['gapMs'],'gap')
-                # Jolpica does not always provide a status. Fail closed instead of inferring retirement from laps.
-                status=r.get('status');
-                if not status:raise ValueError('independent status unavailable')
-                finished=status=='Finished' or bool(re.fullmatch(r'\+\d+ Laps?',status))
-                if z['status']=='finished':eq(finished,True,'race status')
-                elif z['status']=='retired':
-                    if finished or status in ('Disqualified','Excluded','Did not start','Withdrawn','Not classified','Did not qualify'):raise ValueError('retirement status mismatch')
-                elif z['status']=='dns':eq(status in ('Did not start','Withdrawn','Did not qualify'),True,'DNS status')
-                elif z['status']=='not_classified':eq(status=='Not classified',True,'NC status')
-                else:raise ValueError('unsupported status')
-            else:
-                times=[millis(r.get(k)) for k in ('Q1','Q2','Q3')]
-                eq(times, (z['qualifyingTimesMs'] or [])+[None]*(3-len(z['qualifyingTimesMs'] or [])),'qualifying times')
-        return len(rows)
+        return cv.compare_session(e,ss,rows,cw,field_findings)
     def standing(y,rd,k):
         endpoint='driverstandings' if k=='drivers' else 'constructorstandings';field='DriverStandings' if k=='drivers' else 'ConstructorStandings';rows=[]
         for r in client.pages(f'{y}/{rd}/{endpoint}','StandingsTable','StandingsLists'):
             eq(str(y),r['season'],'season');eq(rd,int(r['round']),'round');rows.extend(r[field])
-        keyfn=driver if k=='drivers' else team;by={keyfn(r):r for r in rows};expected=snap[y,rd,k]['rows'];eq(len(by),len(rows),'standing duplicates');eq(set(by),{r['entityId'] for r in expected},'standing coverage');eq(len(expected),len(by),'standing duplicate')
-        for z in expected:
-            r=by[z['entityId']];eq(int(r['position']),z['position'],'standing position');eq(Decimal(r['points']),Decimal(str(z['points'])),'standing points');eq(int(r['wins']),z['wins'],'standing wins')
-        return len(rows)
+        return cv.compare_standings(y,rd,k,snap[y,rd,k]['rows'],rows,cw,field_findings)
     def season_roster(kind,year):
         table,group=('DriverTable','Drivers') if kind=='drivers' else ('ConstructorTable','Constructors')
         rows=client.pages(f'{year}/{kind}',table,group)
-        fn=driver if kind=='drivers' else team
+        fn=driver if kind=='drivers' else lambda r:cw.team(r,year,roster=True)
         ids=[fn({'Driver' if kind=='drivers' else 'Constructor':r}) for r in rows]
         eq(len(set(ids)),len(ids),'roster duplicates');return set(ids)
     def roster(kind,ident,years):
@@ -245,12 +209,15 @@ def review(old,new,client=None):
         # Per-round constructor listing independently checks the exact represented interval.
         for rd in range(v['fromRound'],v['toRound']+1):
             rr=client.pages(f"{v['season']}/{rd}/constructors",'ConstructorTable','Constructors')
-            ids=[team({'Constructor':r}) for r in rr]
+            ids=[cw.team({'Constructor':r},v['season'],roster=True) for r in rr]
             eq(len(ids),len(set(ids)),'entrant coverage duplicates')
             if v['constructorId'] not in ids:raise ValueError('entrant not confirmed for round')
         return v['toRound']-v['fromRound']+1
     def lap(sid):
-        eid=sid.removesuffix('-race');e=events[eid];rr=client.pages(f"{e['season']}/{e['round']}/results",'RaceTable','Races');rows=[r for x in rr for r in x['Results'] if r.get('FastestLap',{}).get('rank')=='1'];eq(len(rows),1,'fastest lap coverage');r=rows[0];z=fast[sid];eq(driver(r),z['driverId'],'fastest driver');eq(int(r['FastestLap']['lap']),z['lap'],'fastest lap number');eq(millis(r['FastestLap']['Time']['time']),z['timeMs'],'fastest lap time');return 1
+        eid=sid.removesuffix('-race');e=events[eid];rr=client.pages(f"{e['season']}/{e['round']}/results",'RaceTable','Races');rows=[]
+        for r in rr:
+            eq(r['season'],str(e['season']),'season');eq(int(r['round']),e['round'],'round');eq(r['date'],e['date'],'date');eq(norm(r['raceName']),norm(e['name']),'race name');rows.extend(r['Results'])
+        return cv.compare_fastest(e,fast[sid],rows,cw,field_findings)
     for y in plan['calendarYears']:check('calendar '+str(y),lambda y=y:calendar(y))
     for eid,k in plan['sessions']:check(eid+' '+k,lambda eid=eid,k=k:session(eid,k))
     for y,r,k in plan['standings']:check(f'{y}/{r}/{k}',lambda y=y,r=r,k=k:standing(y,r,k))
@@ -260,4 +227,9 @@ def review(old,new,client=None):
     if issues or any(c['status']!='PASS' for c in checks):status='BLOCKED'
     elif not checks:status='NO_SPORTING_CHANGE' if sporting(old)==sporting(new) else 'BLOCKED'
     else:status='PASS_SCOPE_ONLY'
-    return dict(status=status,plan=plan,checks=checks,evidence=client.evidence,publicationAuthorized=False,independentVerification='pending',scope='new/changed records only; external approval still required')
+    result=dict(status=status,plan=plan,checks=checks,evidence=client.evidence,publicationAuthorized=False,independentVerification='pending',scope='new/changed records only; external approval still required')
+    changes=cv.classify(old,new,plan,sporting)
+    result['diagnostics']=cv.safe_summary(dict(result,fieldFindings=field_findings,changeClassification=changes))
+    if diagnostics:
+        result.update(fieldFindings=field_findings,changeClassification=changes,crosswalkDiagnostics=cw.issues,aliasVersion=cv.VERSION)
+    return result

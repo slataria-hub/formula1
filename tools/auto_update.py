@@ -17,7 +17,7 @@ REPO='slataria-hub/formula1'
 
 def approved_baseline(store):
     # Exact known published seed or independently attested state, never HEAD f1-releases.
-    from auto_release import POLICY, policy_value, fetch_refs, load_state, baseline, manual_files, STATE
+    from auto_release import ACTIVE_POLICY as POLICY, policy_value, fetch_refs, load_state, baseline, manual_files, STATE
     from auto_release import remote_head
     from static_build import sha
     raw=POLICY.read_bytes();policy=parse(raw);fetch_refs(store)
@@ -25,6 +25,7 @@ def approved_baseline(store):
         pin=os.environ.get('F1_AUTO_POLICY_SHA256','');code=os.environ.get('F1_AUTO_TRUSTED_COMMIT','')
         pol=policy_value(raw,pin,code);_,state=load_state(store,pol,pin,code)
         return baseline(store,pol,pin,code,state)
+    if policy.get('version')==2:raise ValueError('migration required; no v2 bootstrap')
     seed=policy['seed'];pin=os.environ.get('F1_APPROVAL_SHA256','')
     if seed['approvalSha256']!=pin:raise ValueError('manual baseline pin differs; explicit state reconciliation required')
     files,d=manual_files(store.repo,seed)
@@ -36,7 +37,7 @@ def approved_baseline(store):
 
 def run(store,output,*,persist=False,expected_tag=None,expected_hash=None,expected_parent=None,baseline_override=None,require_media=False):
     out=private_path(output);out.mkdir(parents=True,exist_ok=False)
-    r=dict(status='BLOCKED',attemptedAt=stamp(),publicationAuthorized=False,independentVerification='pending',persisted=False)
+    r=dict(status='BLOCKED',attemptedAt=stamp(),publicationAuthorized=False,independentVerification='pending',persisted=False,operationalStatus='DISABLED_NOT_CHECKED')
     try:
         head,raw,meta=store.load();r['draftBefore']=head
         if expected_parent is not None and head!=expected_parent:raise ValueError('draft advanced since read-only review')
@@ -58,6 +59,9 @@ def run(store,output,*,persist=False,expected_tag=None,expected_hash=None,expect
         evidence=review(old,new);evidence.update(approvedCommit=approved,approvedSourceCommit=source,candidateSha256=sha(candidate),sourceRelease=release_record(asset),checkedAt=stamp())
         proof=json_bytes(evidence);(out/'independent-review.json').write_bytes(proof)
         r.update(reviewStatus=evidence['status'],reviewSha256=sha(proof),reviewChecks=len(evidence['checks']),reviewBlocked=sum(x['status']!='PASS' for x in evidence['checks']))
+        from cloud02_verifier import safe_summary
+        r['reviewDiagnostics']=evidence.get('diagnostics',safe_summary(evidence))
+        print('F1_REVIEW_SUMMARY',json_bytes(r['reviewDiagnostics']).decode('utf-8'),flush=True)
         if not same and persist:
             # Only official DRAFT data, not local reports, source code, media or user state.
             m=manifest(candidate,asset,head)
