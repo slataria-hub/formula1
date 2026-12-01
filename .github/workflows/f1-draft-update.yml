@@ -10,6 +10,26 @@ on:
         description: Synthetic attestation rehearsal only; no deploy or Git writes
         type: boolean
         default: false
+      migrate_authority:
+        description: Owner approved one-time authority migration (automation must be paused)
+        type: boolean
+        default: false
+      publish_code:
+        description: Publish pinned app code only, reuse exact confirmed data and media
+        type: boolean
+        default: false
+      recover_interrupted:
+        description: Owner-pinned recovery of exact confirmed current release (paused only)
+        type: boolean
+        default: false
+      manual_release_commit:
+        description: Exact externally approved manual release commit (paused auto only)
+        type: string
+        required: false
+      rollback_previous:
+        description: Restore exact previous confirmed release (paused auto only)
+        type: boolean
+        default: false
       auto_publish:
         description: Use owner-enabled attested automatic publication policy
         type: boolean
@@ -20,14 +40,26 @@ on:
         default: false
 # OWNER ACTIVATION ONLY: uncomment after rules, attestation rehearsal and approval; re-pin resulting main commit.
   schedule:
-    - cron: '17 */2 * * *'
+    - cron: '7,22,37,52 * * * *'
 permissions: {}
+env:
+  F1_R054D_RECOVER: ${{ inputs.recover_interrupted && 'true' || 'false' }}
+  F1_R054D_RECOVERY_INTENT_SHA256: ${{ vars.F1_R054D_RECOVERY_INTENT_SHA256 }}
+  F1_R054C_MANUAL_COMMIT: ${{ inputs.manual_release_commit || '' }}
+  F1_R054C_ROLLBACK: ${{ inputs.rollback_previous && 'true' || 'false' }}
+  F1_R054C_OWNER_INTENT_SHA256: ${{ vars.F1_R054C_OWNER_INTENT_SHA256 }}
+  F1_APPROVAL_SHA256: ${{ vars.F1_APPROVAL_SHA256 }}
+  F1_R054A_OLD_STATE: ${{ vars.F1_R054A_OLD_STATE }}
+  F1_R054A_MIGRATION_SHA256: ${{ vars.F1_R054A_MIGRATION_SHA256 }}
+  F1_R054A_CODE_RELEASE: ${{ vars.F1_R054A_CODE_RELEASE }}
+  F1_R054A_PUBLISH_CODE: ${{ inputs.publish_code && 'true' || 'false' }}
+  F1_R054A_MIGRATE: ${{ inputs.migrate_authority && 'true' || 'false' }}
 concurrency:
   group: f1-pages-production
   cancel-in-progress: false
 jobs:
   draft:
-    if: github.ref == 'refs/heads/main' && github.repository == 'slataria-hub/formula1' && github.event_name == 'workflow_dispatch' && !inputs.auto_publish && !inputs.rehearse_authority
+    if: github.ref == 'refs/heads/main' && github.repository == 'slataria-hub/formula1' && github.event_name == 'workflow_dispatch' && !inputs.auto_publish && !inputs.rehearse_authority && !inputs.migrate_authority && !inputs.publish_code && !inputs.manual_release_commit && !inputs.rollback_previous && !inputs.recover_interrupted
     permissions:
       contents: read
       attestations: read
@@ -85,7 +117,7 @@ jobs:
           fi
   persist:
     # No automatic permission to publish. Explicit opt-in, and a second exact check.
-    if: github.event_name == 'workflow_dispatch' && !inputs.auto_publish && !inputs.rehearse_authority && inputs.persist_draft && vars.F1_DRAFT_PERSIST_ENABLED == 'true' && needs.draft.outputs.source_status == 'NEW_DRAFT' && github.ref == 'refs/heads/main' && github.repository == 'slataria-hub/formula1'
+    if: github.event_name == 'workflow_dispatch' && !inputs.auto_publish && !inputs.rehearse_authority && !inputs.migrate_authority && !inputs.publish_code && inputs.persist_draft && vars.F1_DRAFT_PERSIST_ENABLED == 'true' && needs.draft.outputs.source_status == 'NEW_DRAFT' && github.ref == 'refs/heads/main' && github.repository == 'slataria-hub/formula1' && !inputs.manual_release_commit && !inputs.rollback_previous && !inputs.recover_interrupted
     needs: draft
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -121,7 +153,7 @@ jobs:
         run: python tools/auto_update.py --output private/auto-persist --persist-draft --expected-tag "$EXPECTED_TAG" --expected-hash "$EXPECTED_HASH" --expected-parent "$EXPECTED_PARENT"
 
   authority-rehearsal:
-    if: github.repository == 'slataria-hub/formula1' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.rehearse_authority && !inputs.auto_publish
+    if: github.repository == 'slataria-hub/formula1' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.rehearse_authority && !inputs.auto_publish && !inputs.migrate_authority && !inputs.publish_code && !inputs.manual_release_commit && !inputs.rollback_previous && !inputs.recover_interrupted
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -154,8 +186,45 @@ jobs:
       - name: Verify synthetic signature and exact signer
         run: python tools/auto_release.py rehearsal-verify
 
+  authority-migration:
+    if: github.repository == 'slataria-hub/formula1' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.migrate_authority && !inputs.auto_publish && !inputs.rehearse_authority && !inputs.publish_code && !inputs.persist_draft && vars.F1_AUTO_ENABLED == 'false' && !inputs.manual_release_commit && !inputs.rollback_previous && !inputs.recover_interrupted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    env:
+      F1_AUTO_ENABLED: ${{ vars.F1_AUTO_ENABLED }}
+      F1_AUTO_POLICY_SHA256: ${{ vars.F1_AUTO_POLICY_SHA256 }}
+      F1_AUTO_TRUSTED_COMMIT: ${{ vars.F1_AUTO_TRUSTED_COMMIT }}
+      F1_AUTO_PROTECTION_CONFIRMED: ${{ vars.F1_AUTO_PROTECTION_CONFIRMED }}
+      GH_TOKEN: ${{ github.token }}
+      F1_PUBLIC_PROFILE: circuits-only
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13.18'
+      - name: Verify exact dependencies and old attested state
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r requirements-pages.lock
+          python -m pip check
+          python tools/auto_release.py migrate-create
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-path: private/automation/state.json
+      - name: Verify new signer and append migration state (no deploy)
+        env:
+          F1_DATA_GIT_TOKEN: ${{ github.token }}
+        run: python tools/auto_release.py migrate-commit
+
   automatic-prepare:
-    if: github.repository == 'slataria-hub/formula1' && github.ref == 'refs/heads/main' && vars.F1_AUTO_ENABLED == 'true' && (github.event_name == 'schedule' || (inputs.auto_publish && !inputs.rehearse_authority))
+    if: github.repository == 'slataria-hub/formula1' && github.ref == 'refs/heads/main' && ((vars.F1_AUTO_ENABLED == 'true' && (github.event_name == 'schedule' || (inputs.auto_publish && !inputs.rehearse_authority && !inputs.migrate_authority && !inputs.persist_draft && !inputs.manual_release_commit && !inputs.rollback_previous))) || (vars.F1_AUTO_ENABLED == 'false' && github.event_name == 'workflow_dispatch' && inputs.auto_publish && !inputs.rehearse_authority && !inputs.migrate_authority && !inputs.persist_draft && !inputs.publish_code && ((inputs.manual_release_commit && !inputs.rollback_previous) || (!inputs.manual_release_commit && inputs.rollback_previous)))) && !inputs.recover_interrupted
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -173,8 +242,8 @@ jobs:
       F1DB_GITHUB_TOKEN: ${{ github.token }}
     outputs:
       release_commit: ${{ steps.publish.outputs.release_commit }}
-      candidate: ${{ steps.prepare.outputs.candidate }}
-      status: ${{ steps.prepare.outputs.status }}
+      candidate: ${{ steps.prepare.outputs.candidate || 'false' }}
+      status: ${{ steps.gate.outputs.due == 'false' && 'NOT_DUE' || steps.prepare.outputs.status }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -183,43 +252,61 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.13.18'
+      - name: Calendar gate (read-only, no pip or archive download)
+        id: gate
+        run: python tools/r054a_gate.py
       - name: Install exact dependencies and verify trusted context
+        if: steps.gate.outputs.due == 'true'
         run: |
           python -m pip install --require-hashes --only-binary=:all: -r requirements-pages.lock
           python -m pip check
           python tools/auto_release.py guard
       - name: Record beginning of attempt
+        if: steps.gate.outputs.due == 'true'
         run: python tools/auto_release.py begin
       - name: Attest attempt
+        if: steps.gate.outputs.due == 'true'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: private/automation/state.json
       - name: Persist attested attempt (not publication)
+        if: steps.gate.outputs.due == 'true'
         env:
           F1_DATA_GIT_TOKEN: ${{ github.token }}
         run: python tools/auto_release.py commit-state
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        if: steps.gate.outputs.due == 'true'
         with:
           node-version: '22.23.5'
           package-manager-cache: false
       - name: Targeted tests and source audit
+        if: steps.gate.outputs.due == 'true'
         run: |
           python tools/repository_audit.py index
           for t in test_automatic_release.py test_auto_update.py test_incremental_review.py test_public_profile_refresh.py test_pages_release.py test_pages_integration.py test_prepare_approved_inputs.py; do
             python -m unittest discover -s tests -p "$t" -v
           done
+          python -m unittest discover -s tests -p test_r054a.py -v
+          python -m unittest discover -s tests -p test_r054a_integration.py -v
+          python -m unittest discover -s tests -p test_r054c.py -v
+          python -m unittest discover -s tests -p test_r054c_integration.py -v
+          python -m unittest discover -s tests -p test_r054d_recovery.py -v
+          python -m unittest discover -s tests -p test_cloud02_verifier.py -v
           PYTHONPATH=tests python -m unittest test_f1db_import.CoreTests -v
           node --test tests/*.mjs
       - name: Independent delta and candidate preparation (DRAFT persistence only until attestation)
+        if: steps.gate.outputs.due == 'true'
         id: prepare
         env:
           F1_DATA_GIT_TOKEN: ${{ github.token }}
         run: python tools/auto_release.py prepare
       - name: Attest check state
+        if: steps.gate.outputs.due == 'true'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: private/automation/state.json
       - name: Persist attested check state
+        if: steps.gate.outputs.due == 'true'
         env:
           F1_DATA_GIT_TOKEN: ${{ github.token }}
         run: python tools/auto_release.py commit-state
@@ -441,7 +528,7 @@ jobs:
         run: python tools/auto_release.py commit-state
   automatic-outcome:
     needs: [automatic-prepare, automatic-artifact, automatic-deploy, automatic-confirm, automatic-rollback-confirm]
-    if: always() && !cancelled() && (github.event_name == 'schedule' || (inputs.auto_publish && !inputs.rehearse_authority)) && vars.F1_AUTO_ENABLED == 'true'
+    if: always() && !cancelled() && needs.automatic-prepare.result != 'skipped'
     runs-on: ubuntu-24.04
     permissions: {}
     steps:
@@ -456,8 +543,139 @@ jobs:
         run: |
           if [[ "$PREPARE" != success ]]; then exit 1; fi
           if [[ "$CANDIDATE" != true ]]; then
-            [[ "$STATUS" == NO_CHANGE ]] && exit 0
+            [[ "$STATUS" == NO_CHANGE || "$STATUS" == NOT_DUE || "$STATUS" == F1DB_NO_CHANGE_OPERATIONAL_DISABLED || "$STATUS" == CODE_ALREADY_CURRENT ]] && exit 0
             echo "DRAFT retained or update blocked"; exit 1
           fi
           if [[ "$CONFIRM" == PASS && "$CONFIRM_JOB" == success ]]; then exit 0; fi
           echo "Publication did not pass; rollback result: $ROLLBACK"; exit 1
+
+  recovery-prepare:
+    if: github.repository == 'slataria-hub/formula1' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && vars.F1_AUTO_ENABLED == 'false' && inputs.recover_interrupted && !inputs.auto_publish && !inputs.rehearse_authority && !inputs.migrate_authority && !inputs.publish_code && !inputs.persist_draft && !inputs.manual_release_commit && !inputs.rollback_previous
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      F1_PUBLIC_PROFILE: circuits-only
+      F1_AUTO_ENABLED: ${{ vars.F1_AUTO_ENABLED }}
+      F1_AUTO_POLICY_SHA256: ${{ vars.F1_AUTO_POLICY_SHA256 }}
+      F1_AUTO_TRUSTED_COMMIT: ${{ vars.F1_AUTO_TRUSTED_COMMIT }}
+      F1_AUTO_PROTECTION_CONFIRMED: ${{ vars.F1_AUTO_PROTECTION_CONFIRMED }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13.18'
+      - name: Exact dependencies and authority guard
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r requirements-pages.lock
+          python -m pip check
+          python tools/auto_release.py guard
+      - name: Owner-pinned recovery of current confirmed entry
+        run: python tools/auto_release.py recover-create
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-path: private/automation/state.json
+      - name: Append only attested recovery state
+        env:
+          F1_DATA_GIT_TOKEN: ${{ github.token }}
+        run: python tools/auto_release.py commit-state
+  recovery-artifact:
+    needs: recovery-prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      attestations: read
+      pages: read
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      F1_PUBLIC_PROFILE: circuits-only
+      F1_AUTO_ENABLED: ${{ vars.F1_AUTO_ENABLED }}
+      F1_AUTO_POLICY_SHA256: ${{ vars.F1_AUTO_POLICY_SHA256 }}
+      F1_AUTO_TRUSTED_COMMIT: ${{ vars.F1_AUTO_TRUSTED_COMMIT }}
+      F1_AUTO_PROTECTION_CONFIRMED: ${{ vars.F1_AUTO_PROTECTION_CONFIRMED }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13.18'
+      - name: Exact dependencies and authority guard
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r requirements-pages.lock
+          python -m pip check
+          python tools/auto_release.py guard
+      - name: Restore exact current release, reproduce twice
+        run: |
+          python tools/auto_release.py recover-build
+          diff -qr private/automation/recovery-site-a private/automation/recovery-site-b
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d
+        with:
+          enablement: false
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+        with:
+          name: github-pages-recovery
+          path: private/automation/recovery-site-a
+          retention-days: 1
+  recovery-deploy:
+    needs: recovery-artifact
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+        with:
+          artifact_name: github-pages-recovery
+  recovery-confirm:
+    needs: recovery-deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      F1_PUBLIC_PROFILE: circuits-only
+      F1_AUTO_ENABLED: ${{ vars.F1_AUTO_ENABLED }}
+      F1_AUTO_POLICY_SHA256: ${{ vars.F1_AUTO_POLICY_SHA256 }}
+      F1_AUTO_TRUSTED_COMMIT: ${{ vars.F1_AUTO_TRUSTED_COMMIT }}
+      F1_AUTO_PROTECTION_CONFIRMED: ${{ vars.F1_AUTO_PROTECTION_CONFIRMED }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13.18'
+      - name: Exact dependencies and authority guard
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r requirements-pages.lock
+          python -m pip check
+          python tools/auto_release.py guard
+      - name: Confirm restored exact current release via HTTPS
+        run: python tools/auto_release.py recover-confirm
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-path: private/automation/state.json
+      - name: Append only attested recovery state
+        env:
+          F1_DATA_GIT_TOKEN: ${{ github.token }}
+        run: python tools/auto_release.py commit-state

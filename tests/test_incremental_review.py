@@ -33,7 +33,7 @@ class IncrementalTests(unittest.TestCase):
         self.new['events'][0]['status']='cancelled';self.assertTrue(delta(self.old,self.new)['reviewRequired'])
     def complete(self):
         self.new['events'][0]['status']='completed';self.new['events'][0]['sessions'][0].update(status='final',results=copy.deepcopy(self.results))
-        def row(z,i):return dict(Driver={'givenName':'Test','familyName':'ab'[i],'dateOfBirth':'1999-01-01'},Constructor={'name':'Test Team'},position=str(z['position']),points=str(z['points']),laps=str(z['laps']),grid=str(z['gridPosition']),status='Finished')
+        def row(z,i):return dict(Driver={'driverId':'ab'[i],'givenName':'Test','familyName':'ab'[i],'dateOfBirth':'1999-01-01'},Constructor={'constructorId':'team','name':'Test Team'},position=str(z['position']),positionText=str(z['position']),points=str(z['points']),laps=str(z['laps']),grid=str(z['gridPosition']),status='Finished')
         return {'2026/1/results':[dict(season='2026',round='1',date='2026-01-01',raceName='Synthetic Grand Prix',Results=[row(z,i) for i,z in enumerate(self.results)])]}
     def test_race_independent(self):
         r=review(self.old,self.new,FixtureClient(self.complete()));self.assertEqual(r['status'],'PASS_SCOPE_ONLY');self.assertEqual(r['checks'][0]['compared'],2)
@@ -56,8 +56,8 @@ class IncrementalTests(unittest.TestCase):
             t=copy.deepcopy(self.new['constructors'][0]);t.update(id='test:team-'+letter,name='Team '+letter);self.new['constructors'].append(t)
             self.new['entrants'].append(dict(id='entrant:test-'+letter,name=t['name'],constructorId=t['id'],season=y,fromRound=1,toRound=1,sourceIds=d['sourceIds']))
             rows[f'{y}/races']=[dict(season=str(y),round='1',date=f'{y}-03-01',raceName='Synthetic Grand Prix',Circuit={'circuitName':'Test Track'})]
-            rows[f'{y}/drivers']=[dict(givenName='Test',familyName=letter,dateOfBirth='1999-01-01')]
-            rows[f'{y}/constructors']=rows[f'{y}/1/constructors']=[dict(name=t['name'])]
+            rows[f'{y}/drivers']=[dict(driverId=letter,givenName='Test',familyName=letter,dateOfBirth='1999-01-01')]
+            rows[f'{y}/constructors']=rows[f'{y}/1/constructors']=[dict(constructorId='team-'+letter,name=t['name'])]
         rows['2026/drivers']=[];rows['2026/constructors']=[]
         r=review(self.old,self.new,FixtureClient(rows));self.assertEqual(r['status'],'PASS_SCOPE_ONLY',r);self.assertEqual(len(r['plan']['roster']),4);self.assertEqual(len(r['plan']['entrants']),2)
         del rows['2028/1/constructors'];self.assertEqual(review(self.old,self.new,FixtureClient(rows))['status'],'BLOCKED')
