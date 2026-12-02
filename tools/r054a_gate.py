@@ -26,14 +26,14 @@ def attest(raw,code):
 def gate():
     e=os.environ;code=hexid(e.get('F1_AUTO_TRUSTED_COMMIT'),40);pin=hexid(e.get('F1_AUTO_POLICY_SHA256'),64)
     expected={'GITHUB_ACTIONS':'true','GITHUB_REPOSITORY':REPO,'GITHUB_REPOSITORY_ID':'1473346830','GITHUB_REF':'refs/heads/main','GITHUB_SHA':code,'GITHUB_WORKFLOW_SHA':code,'GITHUB_WORKFLOW_REF':REPO+'/'+WORKFLOW+'@refs/heads/main','RUNNER_ENVIRONMENT':'github-hosted','F1_AUTO_ENABLED':'true','F1_AUTO_PROTECTION_CONFIRMED':'true'}
-    if e.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and e.get('F1_AUTO_ENABLED')=='false' and (e.get('F1_R054C_MANUAL_COMMIT') or e.get('F1_R054C_ROLLBACK')=='true'):
+    if e.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and e.get('F1_AUTO_ENABLED')=='false' and (e.get('F1_R054C_MANUAL_COMMIT') or e.get('F1_R054C_ROLLBACK')=='true' or e.get('F1_R054A_PUBLISH_CODE')=='true'):
         expected['F1_AUTO_ENABLED']='false'
     if any(e.get(k)!=v for k,v in expected.items()) or git('rev-parse','HEAD').decode().strip()!=code:raise ValueError('untrusted pre-gate context')
     if git('remote','get-url','origin').decode().strip() not in ('https://github.com/'+REPO,'https://github.com/'+REPO+'.git'):raise ValueError('origin mismatch')
     polraw=(ROOT/'references/r054a-public-policy.json').read_bytes()
     if sha(polraw)!=pin:raise ValueError('policy mismatch')
     pol=json.loads(polraw)
-    if pol['version']!=2:raise ValueError('migration required')
+    if pol['version'] not in (2,3):raise ValueError('migration required')
     if e.get('GITHUB_EVENT_NAME')=='workflow_dispatch':return True,'MANUAL'
     if e.get('GITHUB_EVENT_NAME')!='schedule':raise ValueError('event type')
     h=read_tip('f1-publication-state');raw=git('show',h+':state.json');attest(raw,code);s=json.loads(raw)

@@ -36,9 +36,18 @@
   "manualAdmission": "owner_pinned_A_B_only",
   "ownerRollback": "exact_previous_attested",
   "previous": {
-    "policySha256": "b381c80333348066677bb2a8a6f44213c0fcc32c8fb0050676d18ac60ffacbce",
-    "trustedCommit": "50f4fcf94e04467bcac7138d8ea2a633fb448d16"
+    "trustedCommit": "0c005d73f137ef77190b6733a65fdd27160cfe1e",
+    "policySha256": "f3e75ec419dbdb1bf7efcf4b73ec831ae6e2b60673548e668d29fb797ec80af3"
   },
-  "version": 2,
-  "interruptedRecovery": "owner_pinned_exact_current_attested"
+  "version": 3,
+  "interruptedRecovery": "owner_pinned_exact_current_attested",
+  "application": {
+    "branch": "f1-app",
+    "files": [
+      "app.mjs",
+      "index.html",
+      "style.css"
+    ],
+    "approval": "owner_pinned_exact_app_state_v3"
+  }
 }

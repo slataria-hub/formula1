@@ -119,7 +119,11 @@ def authorize(descriptor,approval_raw,pin):
     return a
 
 def resolve_inputs(root,d):
-    for key,branch in [('codeCommit','main'),('dataCommit','f1-approved-data'),('sourceDataCommit','f1-data'),('mediaCommit','f1-media')]:reachable(root,d[key],'refs/remotes/origin/'+branch)
+    # Code objects may live on the protected application branch. Authorization still
+    # binds the exact descriptor and signer; R054E separately verifies app scope and intent.
+    try:reachable(root,d['codeCommit'],'refs/remotes/origin/main')
+    except subprocess.CalledProcessError:reachable(root,d['codeCommit'],'refs/remotes/origin/f1-app')
+    for key,branch in [('dataCommit','f1-approved-data'),('sourceDataCommit','f1-data'),('mediaCommit','f1-media')]:reachable(root,d[key],'refs/remotes/origin/'+branch)
     code={}
     for n in set(ASSETS)-{'visual-media.json'}:
         entry=git(root,'ls-tree',d['codeCommit'],'web/preview/'+n).decode().split()
