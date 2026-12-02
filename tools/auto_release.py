@@ -16,6 +16,7 @@ from validate_data import ROOT
 import r054a_generation as generation
 import r054c_continuity as continuity
 import r054d_recovery as recovery
+import r054e_authority as appauthority
 
 REPO='slataria-hub/formula1'
 WORKFLOW='.github/workflows/f1-draft-update.yml'
@@ -48,13 +49,14 @@ def policy_v1(raw,pin,code):
     return d
 
 def policy_value(raw,pin,code):
+    if parse_json(raw).get('version')==3:return appauthority.validate_policy(raw,pin,code,policy_v1)
     if parse_json(raw).get('version')==2:return generation.validate_policy(raw,pin,code,policy_v1)
     return policy_v1(raw,pin,code)
 
 def run_context(code,env=None,*,rehearsal=False):
     e=os.environ if env is None else env
     recovery_requested=recovery.mode(e)
-    owner_operation=(continuity.mode(e) is not None or recovery_requested) and e.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and e.get('F1_AUTO_ENABLED')=='false'
+    owner_operation=(continuity.mode(e) is not None or recovery_requested or e.get('F1_R054A_PUBLISH_CODE')=='true') and e.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and e.get('F1_AUTO_ENABLED')=='false'
     if (not rehearsal and not owner_operation and e.get('F1_AUTO_ENABLED')!='true') or e.get('F1_AUTO_PROTECTION_CONFIRMED')!='true':raise ValueError('owner enable/protection confirmation missing')
     expected={'GITHUB_ACTIONS':'true','GITHUB_REPOSITORY':REPO,'GITHUB_REPOSITORY_ID':'1473346830','GITHUB_REF':BRANCH,'GITHUB_SHA':code,'GITHUB_WORKFLOW_SHA':code,'GITHUB_WORKFLOW_REF':REPO+'/'+WORKFLOW+'@'+BRANCH,'RUNNER_ENVIRONMENT':'github-hosted'}
     if any(e.get(k)!=v for k,v in expected.items()) or e.get('GITHUB_EVENT_NAME') not in ('workflow_dispatch','schedule') or not re.fullmatch(r'[0-9]+',e.get('GITHUB_RUN_ID','')) or not re.fullmatch(r'[0-9]+',e.get('GITHUB_RUN_ATTEMPT','')):raise ValueError('untrusted GitHub Actions context')
@@ -65,18 +67,19 @@ def gh_json(path):
 def guard(store,*,rehearsal=False):
     pin=os.environ.get('F1_AUTO_POLICY_SHA256','');code=os.environ.get('F1_AUTO_TRUSTED_COMMIT','')
     pol=policy_value(ACTIVE_POLICY.read_bytes(),pin,code);run_context(code,rehearsal=rehearsal)
-    if pol['version']!=2:raise ValueError('generation 2 policy required')
-    generation.old_policy(store,pol)
+    if not appauthority.modern(pol):raise ValueError('modern policy required')
+    if pol['version']==3:appauthority.chain(store,pol,pin,code)
+    else:generation.old_policy(store,pol)
     p.reachable(store.repo,generation.OLD_CODE,code)
     if store.git('rev-parse','HEAD').decode().strip()!=code or store.git('status','--porcelain','--untracked-files=no').strip():raise ValueError('untrusted checkout or modified tracked files')
     info=gh_json('repos/'+REPO+'/branches/main')
     if info['commit']['sha']!=code or info['protected'] is not True:raise ValueError('main not protected or pin outdated')
     # Effective active rules, not just a protected badge. Owner separately verifies no bypass
     # actors and Pages environment main-only; these administrative settings may not be visible to CI.
-    for branch in REFS:
+    for branch in (*REFS,appauthority.APP_BRANCH) if pol['version']==3 else REFS:
         rules=gh_json('repos/'+REPO+'/rules/branches/'+branch)
         kinds={x['type'] for x in rules}
-        expected={'deletion','non_fast_forward'}|({'pull_request'} if branch=='main' else set())
+        expected={'deletion','non_fast_forward'}|({'pull_request'} if branch in ('main',appauthority.APP_BRANCH) else set())
         if not expected<=kinds:raise ValueError('required active rules missing for '+branch)
     return pol,pin,code
 
@@ -90,7 +93,7 @@ def attest(raw,code):
         subprocess.run(['gh','attestation','verify',str(f),'--repo',REPO,'--signer-workflow',REPO+'/'+WORKFLOW,'--signer-digest',code,'--source-digest',code,'--source-ref',BRANCH,'--deny-self-hosted-runners'],check=True,timeout=90,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 
 def remote_head(store,branch):
-    if branch not in REFS:raise ValueError('unexpected branch')
+    if branch not in (*REFS,appauthority.APP_BRANCH):raise ValueError('unexpected branch')
     ref='refs/heads/'+branch
     r=store.call('ls-remote','--exit-code','origin',ref)
     if r.returncode==2:return None
@@ -100,7 +103,8 @@ def remote_head(store,branch):
     return p.commit_id(x[0])
 
 def fetch_refs(store):
-    for b in REFS:
+    branches=(*REFS,appauthority.APP_BRANCH) if parse_json(ACTIVE_POLICY.read_bytes())['version']==3 else REFS
+    for b in branches:
         h=remote_head(store,b)
         if h is None:
             if b==STATE:continue
@@ -169,10 +173,11 @@ def manual_files(root,e):
     return files,d
 
 def automatic_files(root,commit,pol,pin,code,*,expected_baseline=None,expected_run=None,expected_state=None,proof_verifier=None):
-    pp,ph,pc,ap=generation.authority(root,commit,pol,pin,code)
+    pp,ph,pc,ap=(appauthority.authority if pol.get('version')==3 else generation.authority)(root,commit,pol,pin,code)
     if expected_run is not None and (ph,pc)!=(pin,code):raise ValueError('new release must use current generation')
     kw=dict(expected_baseline=expected_baseline,expected_run=expected_run,expected_state=expected_state,proof_verifier=proof_verifier)
     if ap.get('kind') in (continuity.MANUAL,continuity.ROLLBACK):return continuity.owner_files(root,commit,pp,ph,pc,ap,**kw)
+    if ap.get('kind')==appauthority.CODE_KIND:return appauthority.code_files(root,commit,pp,ph,pc,ap,**kw)
     if ap.get('kind')=='F1_CODE_APPROVAL_V2':return generation.code_files(root,commit,pp,ph,pc,ap,**kw)
     return _sport_files(root,commit,pp,ph,pc,**kw)
 
@@ -180,7 +185,7 @@ def _sport_files(root,commit,pol,pin,code,*,expected_baseline=None,expected_run=
     p.reachable(root,commit,'refs/remotes/origin/f1-releases');r=p.tree_files(root,commit,AUTO_FILES);d=parse_json(r['release.json']);a=parse_json(r['auto-approval.json']);proof=parse_json(r['review.json'])
     p.descriptor_body(d)
     expected={'kind':'F1_AUTO_APPROVAL_V1','decision':'publish_sports_only','policySha256':pin,'trustedCommit':code,'releaseId':d['releaseId'],'reviewSha256':sha(r['review.json']),'codeCommit':d['codeCommit'],'dataCommit':d['dataCommit'],'sourceDataCommit':d['sourceDataCommit'],'mediaCommit':d['mediaCommit'],'officialSha256':d['officialSha256'],'mediaSha256':d['mediaSha256'],'rightsRegistrySha256':d['rightsRegistrySha256']}
-    if set(a)!=set(expected)|{'baseline','runId','runAttempt','at','stateCommit'} or any(a.get(k)!=v for k,v in expected.items()) or canon(a)!=r['auto-approval.json'] or d['codeCommit']!=code or (d['publicationAuthorized'],d['verificationStatus'],d['rightsStatus'])!=(True,'passed','verified'):raise ValueError('automatic decision binding mismatch')
+    if set(a)!=set(expected)|{'baseline','runId','runAttempt','at','stateCommit'} or any(a.get(k)!=v for k,v in expected.items()) or canon(a)!=r['auto-approval.json'] or (pol.get('version')!=3 and d['codeCommit']!=code) or (d['publicationAuthorized'],d['verificationStatus'],d['rightsStatus'])!=(True,'passed','verified'):raise ValueError('automatic decision binding mismatch')
     entry_valid(a['baseline']);p.commit_id(a['stateCommit']);p.validate_time(a['at'])
     if not all(re.fullmatch(r'[0-9]+',str(a[k])) for k in ('runId','runAttempt')):raise ValueError('run identity invalid')
     if expected_baseline is not None and a['baseline']!=expected_baseline:raise ValueError('candidate baseline is not current published')
@@ -194,7 +199,7 @@ def _sport_files(root,commit,pol,pin,code,*,expected_baseline=None,expected_run=
     original=p.tree_files(root,d['sourceDataCommit'],{'official.json','manifest.json'})
     # Resolve baseline descriptor without trusting HEAD. Previous auto decision also needs provenance.
     be=a['baseline'];generation.verify_ancestor(root,be['releaseCommit'],commit)
-    if pol.get('version')==2:
+    if pol.get('version') in (2,3):
         _,bd=resolve_entry(root,be,pol,pin,code)
     else:
         p.reachable(root,be['releaseCommit'],'refs/remotes/origin/f1-releases');rr=p.tree_files(root,be['releaseCommit'],p.INPUT_FILES if be['approvalType']=='manual' else AUTO_FILES);bd=parse_json(rr['release.json']);p.descriptor_body(bd)
@@ -207,6 +212,7 @@ def _sport_files(root,commit,pol,pin,code,*,expected_baseline=None,expected_run=
             ba=parse_json(rr['auto-approval.json'])
             if ba.get('releaseId')!=bd['releaseId'] or ba.get('policySha256')!=pin or ba.get('trustedCommit')!=code:raise ValueError('prior authority policy mismatch')
             proof_verifier(rr['auto-approval.json'],code)
+    if pol.get('version')==3 and d['codeCommit']!=bd['codeCommit']:raise ValueError('sporting release changed application revision')
     old=p.tree_files(root,bd['sourceDataCommit'],{'official.json','manifest.json'})
     if proof.get('approvedCommit')!=bd['dataCommit'] or proof.get('approvedSourceCommit')!=bd['sourceDataCommit']:raise ValueError('review baseline mismatch')
     review_contract(proof,verify_draft(old['official.json'],parse_json(old['manifest.json'])),verify_draft(original['official.json'],parse_json(original['manifest.json'])),original['official.json'],original['manifest.json'])
@@ -221,10 +227,10 @@ def resolve_entry(root,e,pol,pin,code):
     entry_valid(e)
     if e['approvalType']=='manual' and continuity.is_seed(pol,e):return manual_files(root,generation.seed(pol))
     if e['approvalType']=='manual':
-        if pol.get('version')!=2:raise ValueError('manual state differs from pinned seed')
+        if pol.get('version') not in (2,3):raise ValueError('manual state differs from pinned seed')
         r=p.tree_files(root,e['releaseCommit'],AUTO_FILES)
         if parse_json(r['auto-approval.json']).get('kind')!=continuity.MANUAL:raise ValueError('manual pointer not attested admission')
-    if e['approvalType']=='automatic' and pol.get('version')==2:
+    if e['approvalType']=='automatic' and pol.get('version') in (2,3):
         r=p.tree_files(root,e['releaseCommit'],AUTO_FILES)
         if parse_json(r['auto-approval.json']).get('kind') in (continuity.MANUAL,continuity.ROLLBACK):raise ValueError('automatic entry has wrong decision kind')
     f,d=automatic_files(root,e['releaseCommit'],pol,pin,code)
@@ -247,11 +253,12 @@ def state_value(s,pin,code):
 def load_state(store,pol,pin,code):
     h=remote_head(store,STATE)
     if h is None:
-        if pol.get('version')==2:raise ValueError('generation 2 requires existing state')
+        if pol.get('version') in (2,3):raise ValueError('generation 2 requires existing state')
         # Owner's policy fixes the initial known good release. Verify actual served bytes before using it.
         files,_=resolve_entry(store.repo,pol['seed'],pol,pin,code);check(files)
         return None,dict(version=1,policySha256=pin,trustedCommit=code,parent=None,lastAttempt=None,lastSuccessfulCheck=None,current=pol['seed'],previous=None,event='bootstrap',runId=pol['seed']['runId'],at=stamp())
-    if pol.get('version')==2:generation.verify_lineage(store,h,pol,pin,code)
+    if pol.get('version')==3:appauthority.verify_lineage(store,h,pol,pin,code)
+    elif pol.get('version')==2:generation.verify_lineage(store,h,pol,pin,code)
     raw=p.tree_files(store.repo,h,{'state.json'})['state.json'];attest(raw,code);s=state_value(parse_json(raw),pin,code)
     parents=store.git('rev-list','--parents','-n','1',h).decode().split()[1:]
     if parents!=([s['parent']] if s['parent'] else []):raise ValueError('state replay or wrong parent')
@@ -302,7 +309,7 @@ def commit_state(store,path,pol,pin,code):
     if s['runId']!=os.environ['GITHUB_RUN_ID']:raise ValueError('state not this run')
     h=remote_head(store,STATE)
     if h!=s['parent']:raise ValueError('state advanced')
-    if pol.get('version')==2:
+    if pol.get('version') in (2,3):
         if s['event']=='migrated':raise ValueError('use explicit migration workflow')
         _,prior=load_state(store,pol,pin,code)
         generation.validate_append(prior,h,s)
@@ -316,6 +323,7 @@ def prepare_candidate(store,out,pol,pin,code,h,s):
     from auto_update import run
     from persist_draft import check_release
     prev=baseline(store,pol,pin,code,s)
+    app_code=resolve_entry(store.repo,s['current'],pol,pin,code)[1]['codeCommit'] if pol.get('version')==3 else code
     report=run(store,out/'inspect',persist=True,baseline_override=prev,require_media=True)
     if report['status']=='NO_CHANGE':return report,None
     if report.get('reviewStatus')!='PASS_SCOPE_ONLY' or report.get('mediaStatus')!='MEDIA_CANDIDATE_ONLY':return report,None
@@ -326,7 +334,7 @@ def prepare_candidate(store,out,pol,pin,code,h,s):
     proof_raw=(out/'inspect/independent-review.json').read_bytes();proof=parse_json(proof_raw);d=verify_draft(raw,meta)
     if proof.get('approvedCommit')!=prev[0] or proof.get('approvedSourceCommit')!=prev[1]:raise ValueError('wrong independent baseline')
     review_contract(proof,prev[2],d,raw,metadata)
-    media=(out/'inspect/media-candidate/visual-media.json').read_bytes();reg=(out/'inspect/media-candidate/rights-register-candidate.csv').read_bytes();flags=store.git('show',code+':web/preview/media.mjs')
+    media=(out/'inspect/media-candidate/visual-media.json').read_bytes();reg=(out/'inspect/media-candidate/rights-register-candidate.csv').read_bytes();flags=store.git('show',app_code+':web/preview/media.mjs')
     media_reuse(prev[3]['media'],media,prev[3]['flags'],flags,prev[3]['registry'],reg,parse_json(prev[3]['official']),d)
     result=project_verified(raw,metadata,media,reg,flags,source,sha(proof_raw),proof_raw)
     # Approved refs still not written. Construct local Git commits to get exact descriptor.
@@ -334,7 +342,7 @@ def prepare_candidate(store,out,pol,pin,code,h,s):
     for branch,files in [('f1-approved-data',datafiles),('f1-media',mediafiles)]:
         parent=remote_head(store,branch);new=make_commit(store,branch,files,parent);commits[branch]=[parent,new];store.git('update-ref','refs/remotes/origin/'+branch,new)
     store.git('update-ref','refs/remotes/origin/f1-data',source)
-    cand=p.describe(store.repo,code_commit=code,data_commit=commits['f1-approved-data'][1],source_data_commit=source,media_commit=commits['f1-media'][1],formed_at=stamp())
+    cand=p.describe(store.repo,code_commit=app_code,data_commit=commits['f1-approved-data'][1],source_data_commit=source,media_commit=commits['f1-media'][1],formed_at=stamp())
     body=p.descriptor_body(cand);body.update(verificationStatus='passed',publicationAuthorized=True);desc=dict(body,releaseId=sha(canon(body)))
     approval=dict(kind='F1_AUTO_APPROVAL_V1',decision='publish_sports_only',policySha256=pin,trustedCommit=code,releaseId=desc['releaseId'],reviewSha256=sha(proof_raw),baseline=s['current'],runId=os.environ['GITHUB_RUN_ID'],runAttempt=os.environ['GITHUB_RUN_ATTEMPT'],at=stamp(),stateCommit=h,**{k:desc[k] for k in ('codeCommit','dataCommit','sourceDataCommit','mediaCommit','officialSha256','mediaSha256','rightsRegistrySha256')})
     (out/'release.json').write_bytes(canon(desc));(out/'auto-approval.json').write_bytes(canon(approval));(out/'review.json').write_bytes(proof_raw);(out/'plan.json').write_bytes(canon(commits))
@@ -378,8 +386,8 @@ def main():
                 attest(raw,code);print('ATTESTATION_REHEARSAL_PASS; no release authorization')
             return 0
         if a.stage=='guard':print('TRUSTED_POLICY_CONTEXT_PASS');return 0
-        if a.stage=='migrate-create':generation.migration_create(store,out,pol,pin,code);return 0
-        if a.stage=='migrate-commit':generation.migration_commit(store,out,pol,pin,code);return 0
+        if a.stage=='migrate-create':(appauthority.migrate_create if pol.get('version')==3 else generation.migration_create)(store,out,pol,pin,code);return 0
+        if a.stage=='migrate-commit':(appauthority.migrate_commit if pol.get('version')==3 else generation.migration_commit)(store,out,pol,pin,code);return 0
         if a.stage=='commit-state':commit_state(store,out/'state.json',pol,pin,code);return 0
         h,s=load_state(store,pol,pin,code)
         if recovery.mode() and a.stage not in ('recover-create','recover-build','recover-confirm'):raise ValueError('wrong stage for recovery')
@@ -387,15 +395,16 @@ def main():
         if a.stage=='recover-build':recovery.build(store,out,pol,pin,code,h,s);return 0
         if a.stage=='recover-confirm':recovery.confirm(store,out,pol,pin,code,h,s);return 0
         if a.stage=='begin':
-            if pol.get('version')==2:
+            if pol.get('version') in (2,3):
                 recovery.require_quiescent(s)
                 live,_=resolve_entry(store.repo,s['current'],pol,pin,code);check(live)
             if continuity.mode():continuity.preflight(store,pol,pin,code,h,s)
+            if pol.get('version')==3 and os.environ.get('F1_R054A_PUBLISH_CODE')=='true':appauthority.code_preflight(store,pol,pin,code,h,s)
             write_state(out/'state.json',transition(s,h,'attempt',run,now));return 0
         if a.stage=='prepare':
             try:
                 if continuity.mode():r,d=continuity.prepare(store,out,pol,pin,code,h,s)
-                elif os.environ.get('F1_R054A_PUBLISH_CODE')=='true':r,d=generation.prepare_code(store,out,pol,pin,code,h,s)
+                elif os.environ.get('F1_R054A_PUBLISH_CODE')=='true':r,d=(appauthority.prepare_code if pol.get('version')==3 else generation.prepare_code)(store,out,pol,pin,code,h,s)
                 else:r,d=prepare_candidate(store,out,pol,pin,code,h,s)
                 status=r['status'];success=status=='NO_CHANGE' or r.get('reviewStatus')=='PASS_SCOPE_ONLY'
                 if status=='NO_CHANGE':status='F1DB_NO_CHANGE_OPERATIONAL_DISABLED'

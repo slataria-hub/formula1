@@ -18,6 +18,10 @@ on:
         description: Publish pinned app code only, reuse exact confirmed data and media
         type: boolean
         default: false
+      application_commit:
+        description: Exact protected application commit (code-only release)
+        type: string
+        required: false
       recover_interrupted:
         description: Owner-pinned recovery of exact confirmed current release (paused only)
         type: boolean
@@ -43,6 +47,8 @@ on:
     - cron: '7,22,37,52 * * * *'
 permissions: {}
 env:
+  F1_R054E_APP_COMMIT: ${{ inputs.application_commit || '' }}
+  F1_R054E_CODE_INTENT_SHA256: ${{ vars.F1_R054E_CODE_INTENT_SHA256 }}
   F1_R054D_RECOVER: ${{ inputs.recover_interrupted && 'true' || 'false' }}
   F1_R054D_RECOVERY_INTENT_SHA256: ${{ vars.F1_R054D_RECOVERY_INTENT_SHA256 }}
   F1_R054C_MANUAL_COMMIT: ${{ inputs.manual_release_commit || '' }}
@@ -224,7 +230,7 @@ jobs:
         run: python tools/auto_release.py migrate-commit
 
   automatic-prepare:
-    if: github.repository == 'slataria-hub/formula1' && github.ref == 'refs/heads/main' && ((vars.F1_AUTO_ENABLED == 'true' && (github.event_name == 'schedule' || (inputs.auto_publish && !inputs.rehearse_authority && !inputs.migrate_authority && !inputs.persist_draft && !inputs.manual_release_commit && !inputs.rollback_previous))) || (vars.F1_AUTO_ENABLED == 'false' && github.event_name == 'workflow_dispatch' && inputs.auto_publish && !inputs.rehearse_authority && !inputs.migrate_authority && !inputs.persist_draft && !inputs.publish_code && ((inputs.manual_release_commit && !inputs.rollback_previous) || (!inputs.manual_release_commit && inputs.rollback_previous)))) && !inputs.recover_interrupted
+    if: github.repository == 'slataria-hub/formula1' && github.ref == 'refs/heads/main' && ((vars.F1_AUTO_ENABLED == 'true' && !inputs.publish_code && !inputs.application_commit && (github.event_name == 'schedule' || (inputs.auto_publish && !inputs.rehearse_authority && !inputs.migrate_authority && !inputs.persist_draft && !inputs.manual_release_commit && !inputs.rollback_previous))) || (vars.F1_AUTO_ENABLED == 'false' && github.event_name == 'workflow_dispatch' && inputs.auto_publish && !inputs.rehearse_authority && !inputs.migrate_authority && !inputs.persist_draft && ((!inputs.publish_code && !inputs.application_commit && ((inputs.manual_release_commit && !inputs.rollback_previous) || (!inputs.manual_release_commit && inputs.rollback_previous))) || (inputs.publish_code && inputs.application_commit && !inputs.manual_release_commit && !inputs.rollback_previous)))) && !inputs.recover_interrupted
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -291,6 +297,8 @@ jobs:
           python -m unittest discover -s tests -p test_r054c.py -v
           python -m unittest discover -s tests -p test_r054c_integration.py -v
           python -m unittest discover -s tests -p test_r054d_recovery.py -v
+          python -m unittest discover -s tests -p test_r054e.py -v
+          python -m unittest discover -s tests -p test_r054e_integration.py -v
           python -m unittest discover -s tests -p test_cloud02_verifier.py -v
           PYTHONPATH=tests python -m unittest test_f1db_import.CoreTests -v
           node --test tests/*.mjs
