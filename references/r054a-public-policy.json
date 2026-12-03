@@ -36,10 +36,10 @@
   "manualAdmission": "owner_pinned_A_B_only",
   "ownerRollback": "exact_previous_attested",
   "previous": {
-    "trustedCommit": "0c005d73f137ef77190b6733a65fdd27160cfe1e",
-    "policySha256": "f3e75ec419dbdb1bf7efcf4b73ec831ae6e2b60673548e668d29fb797ec80af3"
+    "trustedCommit": "b284814485bc9767458c9d7d0ecc9fd6785474f9",
+    "policySha256": "a4ea469a85acae22637ab5e15fc776f68cbdb0766361091b9c5378b3d9021b1b"
   },
-  "version": 3,
+  "version": 4,
   "interruptedRecovery": "owner_pinned_exact_current_attested",
   "application": {
     "branch": "f1-app",
@@ -49,5 +49,32 @@
       "style.css"
     ],
     "approval": "owner_pinned_exact_app_state_v3"
+  },
+  "operational": {
+    "version": 1,
+    "sources": {
+      "jolpica": {
+        "source": "jolpica",
+        "attribution": "Jolpica-F1 (https://github.com/jolpica/jolpica-f1); normalized by F1 Analytics; provisional",
+        "license": "CC BY-NC-SA 4.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+        "termsUrl": "https://github.com/jolpica/jolpica-f1/blob/main/TERMS.md",
+        "termsGitBlob": "7fdeaa74df2790f601aad3fa66a93a594b2921af",
+        "nonCommercial": true,
+        "shareAlike": true,
+        "upstreamFamily": "unverified-primary-origin"
+      }
+    },
+    "allowProvisional": true,
+    "allowConfirmedWithoutIndependentProof": false,
+    "maxRequests": 12,
+    "correctionDays": 7,
+    "championship": "retain_verified_f1db",
+    "unknownIdentity": "known_rows_only_explicit_review",
+    "additionalSources": "private_openf1_comparison_only",
+    "fieldProvenance": "per_observed_value_v1",
+    "supplemental": "preliminary_calendar_and_standings_v1",
+    "sprintQualifying": "jolpica_alpha_SQ_v1",
+    "cloudCache": "disabled_pending_cloud_acceptance"
   }
 }

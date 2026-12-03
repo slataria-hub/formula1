@@ -11,7 +11,7 @@ ROLLBACK='F1_OWNER_ROLLBACK_V2'
 IDENTITY=('releaseCommit','releaseId','approvalType','approvalSha256')
 
 def same_entry(x,y):return bool(x and y) and all(x.get(k)==y.get(k) for k in IDENTITY)
-def is_seed(pol,e):return e==g.seed(pol) if pol.get('version') not in (2,3) else same_entry(e,g.seed(pol))
+def is_seed(pol,e):return e==g.seed(pol) if pol.get('version') not in (2,3,4) else same_entry(e,g.seed(pol))
 def canon(x):return a().canon(x)
 def sha(b):return g.sha(b)
 
@@ -64,7 +64,8 @@ def require_owner(doc,env=None):
     if env.get('GITHUB_EVENT_NAME')!='workflow_dispatch' or env.get('F1_AUTO_ENABLED')!='false' or env.get('F1_R054C_OWNER_INTENT_SHA256')!=sha(canon(doc)):raise ValueError('owner intent pin absent or differs')
 
 def manual_details(root,old,commit,approval_pin,code):
-    m=a();g.hexid(approval_pin,64);d,receipt=legacy(root,commit,approval_pin,code);corr=delta_receipt(root,old,d)
+    m=a();g.hexid(approval_pin,64)
+    d,receipt=legacy(root,commit,approval_pin,code);corr=delta_receipt(root,old,d)
     return d,{'manualCommit':commit,'manualApprovalSha256':approval_pin,'releaseId':d['releaseId'],'sourceDataCommit':d['sourceDataCommit'],'independentReviewSha256':receipt,'delta':corr}
 
 def rollback_details(root,prior,pol,pin,code):
@@ -74,23 +75,26 @@ def rollback_details(root,prior,pol,pin,code):
 
 def preflight(store,pol,pin,code,h,s):
     m=a();kind=mode()
-    if not kind or pol.get('version') not in (2,3) or pol.get('manualAdmission')!='owner_pinned_A_B_only' or pol.get('ownerRollback')!='exact_previous_attested':raise ValueError('owner mode not permitted')
+    if not kind or pol.get('version') not in (2,3,4) or pol.get('manualAdmission')!='owner_pinned_A_B_only' or pol.get('ownerRollback')!='exact_previous_attested':raise ValueError('owner mode not permitted')
     raw,prior=read_state(store,h,pin,code)
     if prior!=s or prior['event']=='attempt':raise ValueError('non-quiescent or changed state')
     files,old=m.resolve_entry(store.repo,s['current'],pol,pin,code);m.check(files)
-    if kind==MANUAL:_,details=manual_details(store.repo,old,os.environ.get('F1_R054C_MANUAL_COMMIT',''),os.environ.get('F1_APPROVAL_SHA256',''),old['codeCommit'] if pol.get('version')==3 else code)
+    if kind==MANUAL:_,details=manual_details(store.repo,old,os.environ.get('F1_R054C_MANUAL_COMMIT',''),os.environ.get('F1_APPROVAL_SHA256',''),old['codeCommit'] if pol.get('version') in (3,4) else code)
     else:_,details=rollback_details(store.repo,s,pol,pin,code)
     require_owner(make_intent(kind,h,raw,s,pin,code,details))
 
 def prepare(store,out,pol,pin,code,h,s):
     m=a();kind=mode()
-    if pol.get('version') not in (2,3) or pol.get('manualAdmission')!='owner_pinned_A_B_only' or pol.get('ownerRollback')!='exact_previous_attested':raise ValueError('owner operation not permitted')
+    if pol.get('version') not in (2,3,4) or pol.get('manualAdmission')!='owner_pinned_A_B_only' or pol.get('ownerRollback')!='exact_previous_attested':raise ValueError('owner operation not permitted')
     if not kind:raise ValueError('owner mode missing')
     raw,prior=prior_for_attempt(store,h,s,pin,code);oldfiles,old=m.resolve_entry(store.repo,prior['current'],pol,pin,code);m.check(oldfiles)
     if kind==MANUAL:
-        d,details=manual_details(store.repo,old,os.environ.get('F1_R054C_MANUAL_COMMIT',''),os.environ.get('F1_APPROVAL_SHA256',''),old['codeCommit'] if pol.get('version')==3 else code)
+        d,details=manual_details(store.repo,old,os.environ.get('F1_R054C_MANUAL_COMMIT',''),os.environ.get('F1_APPROVAL_SHA256',''),old['codeCommit'] if pol.get('version') in (3,4) else code)
     else:d,details=rollback_details(store.repo,prior,pol,pin,code)
     doc=make_intent(kind,s['parent'],raw,prior,pin,code,details);require_owner(doc)
+    if kind==MANUAL and pol.get('version')==4 and old.get('contractVersion',1)==2:
+        import r054b_release
+        return r054b_release.prepare_manual(store,out,pol,pin,code,h,s,oldfiles,old,d,doc)
     proof=canon({'intent':doc,'ownerIntentSha256':sha(canon(doc))})
     ap={'kind':kind,'decision':'publish_manual_reviewed' if kind==MANUAL else 'restore_previous','policySha256':pin,'trustedCommit':code,'releaseId':d['releaseId'],'reviewSha256':sha(proof),'baseline':s['current'],'runId':os.environ['GITHUB_RUN_ID'],'runAttempt':os.environ['GITHUB_RUN_ATTEMPT'],'at':m.stamp(),'stateCommit':h,**{k:d[k] for k in g.CODE_FIELDS}}
     for n,b in [('release.json',canon(d)),('auto-approval.json',canon(ap)),('review.json',proof),('plan.json',canon({}))]:(out/n).write_bytes(b)
@@ -104,7 +108,7 @@ def mode(env=None):
 
 def owner_files(root,commit,pol,pin,code,ap,*,expected_baseline=None,expected_run=None,expected_state=None,proof_verifier=None):
     m=a();kind=ap.get('kind')
-    if pol.get('version') not in (2,3) or pol.get('manualAdmission')!='owner_pinned_A_B_only' or pol.get('ownerRollback')!='exact_previous_attested' or kind not in (MANUAL,ROLLBACK):raise ValueError('owner authority not permitted')
+    if pol.get('version') not in (2,3,4) or pol.get('manualAdmission')!='owner_pinned_A_B_only' or pol.get('ownerRollback')!='exact_previous_attested' or kind not in (MANUAL,ROLLBACK):raise ValueError('owner authority not permitted')
     if kind==ROLLBACK and expected_run is None:raise ValueError('rollback decision is not a publication entry')
     r=m.p.tree_files(root,commit,m.AUTO_FILES);d=m.parse_json(r['release.json']);m.p.descriptor_body(d);proof=m.parse_json(r['review.json']);doc=proof['intent']
     required=dict(kind=kind,decision='publish_manual_reviewed' if kind==MANUAL else 'restore_previous',policySha256=pin,trustedCommit=code,releaseId=d['releaseId'],reviewSha256=sha(r['review.json']),**{k:d[k] for k in g.CODE_FIELDS})
@@ -118,9 +122,10 @@ def owner_files(root,commit,pol,pin,code,ap,*,expected_baseline=None,expected_ru
     g.verify_ancestor(root,be['releaseCommit'],commit)
     _,old=m.resolve_entry(root,be,pol,pin,code)
     if kind==MANUAL:
+        if old.get('contractVersion',1)==2:raise ValueError('legacy manual decision would drop operational layer')
         # The original owner-approved manual descriptor remains immutable, independently pinned.
         original=doc['details']['manualCommit'];g.verify_ancestor(root,original,commit)
-        checked,details=manual_details(root,old,original,doc['details']['manualApprovalSha256'],old['codeCommit'] if pol.get('version')==3 else code)
+        checked,details=manual_details(root,old,original,doc['details']['manualApprovalSha256'],old['codeCommit'] if pol.get('version') in (3,4) else code)
     else:checked,details=rollback_details(root,prior,pol,pin,code)
     expected=make_intent(kind,attempt['parent'],raw,prior,pin,code,details)
     if expected!=doc or checked!=d:raise ValueError('owner intent or descriptor mismatch')
@@ -137,4 +142,4 @@ def published_entry(root,wrapper,files,d,pol,pin,code,s,run,deploy_at,smoke_at):
     if kind==ROLLBACK:
         if s['lastAttempt']['status']!='ROLLBACK_CANDIDATE' or not s['previous'] or s['previous']['releaseId']!=d['releaseId']:raise ValueError('rollback target changed')
         return dict(s['previous'],deployedAt=deploy_at,smokeAt=smoke_at,runId=run)
-    return dict(releaseCommit=wrapper,releaseId=d['releaseId'],approvalType='manual' if kind==MANUAL else 'automatic',approvalSha256=m.parse_json(files['release-manifest.json'])['approvalSha256'],deployedAt=deploy_at,smokeAt=smoke_at,runId=run)
+    return dict(releaseCommit=wrapper,releaseId=d['releaseId'],approvalType='manual' if kind in (MANUAL,'F1_DUAL_LAYER_MANUAL_V4') else 'automatic',approvalSha256=m.parse_json(files['release-manifest.json'])['approvalSha256'],deployedAt=deploy_at,smokeAt=smoke_at,runId=run)

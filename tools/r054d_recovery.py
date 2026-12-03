@@ -7,7 +7,7 @@ from datetime import datetime
 import r054a_generation as g
 import r054c_continuity as c
 RECOVERY_POLICY='owner_pinned_exact_current_attested'
-PENDING={'DRAFT_CANDIDATE_ONLY','CODE_CANDIDATE','MANUAL_CANDIDATE','ROLLBACK_CANDIDATE'}
+PENDING={'OPERATIONAL_CANDIDATE','DRAFT_CANDIDATE_ONLY','CODE_CANDIDATE','MANUAL_CANDIDATE','ROLLBACK_CANDIDATE'}
 SAFE_FAILED={'MISMATCH_PASS','DEPLOY_FAILED_PASS','UNAVAILABLE_PASS','DEPLOY_NOT_CONFIRMED_PASS'}
 
 def a():return g.core()
@@ -45,7 +45,7 @@ def intent(head,raw,state,pin,code):
 
 def require_owner(doc,pol,env=None):
     env=os.environ if env is None else env
-    if pol.get('version') not in (2,3) or pol.get('interruptedRecovery')!=RECOVERY_POLICY or not mode(env) or env.get('F1_AUTO_ENABLED')!='false' or env.get('GITHUB_EVENT_NAME')!='workflow_dispatch' or env.get('GITHUB_RUN_ATTEMPT')!='1' or env.get('F1_R054D_RECOVERY_INTENT_SHA256')!=g.sha(a().canon(doc)):raise ValueError('owner recovery approval missing or differs')
+    if pol.get('version') not in (2,3,4) or pol.get('interruptedRecovery')!=RECOVERY_POLICY or not mode(env) or env.get('F1_AUTO_ENABLED')!='false' or env.get('GITHUB_EVENT_NAME')!='workflow_dispatch' or env.get('GITHUB_RUN_ATTEMPT')!='1' or env.get('F1_R054D_RECOVERY_INTENT_SHA256')!=g.sha(a().canon(doc)):raise ValueError('owner recovery approval missing or differs')
 
 def verified_prior(store,h,s,pol,pin,code):
     raw,prior=c.read_state(store,h,pin,code)

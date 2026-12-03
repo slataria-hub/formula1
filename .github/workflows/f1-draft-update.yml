@@ -299,6 +299,9 @@ jobs:
           python -m unittest discover -s tests -p test_r054d_recovery.py -v
           python -m unittest discover -s tests -p test_r054e.py -v
           python -m unittest discover -s tests -p test_r054e_integration.py -v
+          python -m unittest discover -s tests -p test_r054b_layer.py -v
+          python -m unittest discover -s tests -p test_r054b_release.py -v
+          python -m unittest discover -s tests -p test_r054b_supplement.py -v
           python -m unittest discover -s tests -p test_cloud02_verifier.py -v
           PYTHONPATH=tests python -m unittest test_f1db_import.CoreTests -v
           node --test tests/*.mjs
@@ -551,7 +554,7 @@ jobs:
         run: |
           if [[ "$PREPARE" != success ]]; then exit 1; fi
           if [[ "$CANDIDATE" != true ]]; then
-            [[ "$STATUS" == NO_CHANGE || "$STATUS" == NOT_DUE || "$STATUS" == F1DB_NO_CHANGE_OPERATIONAL_DISABLED || "$STATUS" == CODE_ALREADY_CURRENT ]] && exit 0
+            [[ "$STATUS" == NO_CHANGE || "$STATUS" == NOT_DUE || "$STATUS" == F1DB_NO_CHANGE_OPERATIONAL_DISABLED || "$STATUS" == CODE_ALREADY_CURRENT || "$STATUS" == F1DB_AND_OPERATIONAL_NO_CHANGE || "$STATUS" == OPERATIONAL_NO_ELIGIBLE_OR_WAITING ]] && exit 0
             echo "DRAFT retained or update blocked"; exit 1
           fi
           if [[ "$CONFIRM" == PASS && "$CONFIRM_JOB" == success ]]; then exit 0; fi

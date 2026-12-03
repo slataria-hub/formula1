@@ -98,6 +98,9 @@ def validate_time(value):
     if not isinstance(value,str) or datetime.fromisoformat(value).tzinfo is None:raise ValueError('timezone required')
 
 def descriptor_body(descriptor):
+    if descriptor.get('contractVersion')==2:
+        from r054b_release import descriptor_body as dual_body
+        return dual_body(descriptor,BODY_KEYS)
     if set(descriptor)!=BODY_KEYS|{'releaseId'}:raise ValueError('release contract fields')
     body={k:v for k,v in descriptor.items() if k!='releaseId'}
     if require_id(descriptor['releaseId'])!=sha(canon(body)):raise ValueError('release identity mismatch')
@@ -108,6 +111,7 @@ def descriptor_body(descriptor):
 
 def authorize(descriptor,approval_raw,pin):
     body=descriptor_body(descriptor);rid=descriptor['releaseId']
+    if body['contractVersion']!=1:raise ValueError('dual-layer releases require attested automatic authority')
     if (body['verificationStatus'],body['rightsStatus'],body['publicationAuthorized'])!=('passed','verified',True):raise ValueError('release not authorized')
     if not pin or not re.fullmatch(r'[0-9a-f]{64}',pin) or sha(approval_raw)!=pin:raise ValueError('external approval pin missing or mismatch')
     a=parse_json(approval_raw)
