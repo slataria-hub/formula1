@@ -93,8 +93,7 @@ def verify_lineage(store,head,pol,pin,code,*,current_anchor=True):
             if g.parent(store,cursor)!=s['parent']:raise ValueError('lineage parent mismatch')
         raw,s=read_state(store,cursor,ph,pc);oldhead=s['parent'];prev,oh,oc=rows[i+1];oldraw,old=read_state(store,oldhead,oh,oc)
         g.validate_migrated(old,oldhead,s,ph,pc)
-        import r054d_recovery as recovery
-        recovery.require_quiescent(old)
+        require_quiescent_or_abandonable(store,old,oh,oc)
         if i==0:
             first=cursor
             if current_anchor:
