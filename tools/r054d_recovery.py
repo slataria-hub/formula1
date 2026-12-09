@@ -45,7 +45,7 @@ def intent(head,raw,state,pin,code):
 
 def require_owner(doc,pol,env=None):
     env=os.environ if env is None else env
-    if pol.get('version') not in (2,3,4) or pol.get('interruptedRecovery')!=RECOVERY_POLICY or not mode(env) or env.get('F1_AUTO_ENABLED')!='false' or env.get('GITHUB_EVENT_NAME')!='workflow_dispatch' or env.get('GITHUB_RUN_ATTEMPT')!='1' or env.get('F1_R054D_RECOVERY_INTENT_SHA256')!=g.sha(a().canon(doc)):raise ValueError('owner recovery approval missing or differs')
+    if pol.get('version') not in (2,3,4,5) or pol.get('interruptedRecovery')!=RECOVERY_POLICY or not mode(env) or env.get('F1_AUTO_ENABLED')!='false' or env.get('GITHUB_EVENT_NAME')!='workflow_dispatch' or env.get('GITHUB_RUN_ATTEMPT')!='1' or env.get('F1_R054D_RECOVERY_INTENT_SHA256')!=g.sha(a().canon(doc)):raise ValueError('owner recovery approval missing or differs')
 
 def verified_prior(store,h,s,pol,pin,code):
     raw,prior=c.read_state(store,h,pin,code)

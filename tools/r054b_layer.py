@@ -54,7 +54,7 @@ def operational_crosswalk(base):
 def event_match(base,e,r):
     need((integer(r['season']),integer(r['round']),r['date'])==(e['season'],e['round'],e['date']),'EVENT_IDENTITY')
     c=next(x for x in base['circuits'] if x['id']==e['circuitId']);j=r['Circuit'];ext=j['circuitId'];loc=j.get('Location',{})
-    need(bool(c.get('country')) and norm(c['country'])==norm(loc.get('country')),'CIRCUIT_COUNTRY')
+    need(bool(c.get('country')) and __import__('r17_identity').country_key(c['country'])==__import__('r17_identity').country_key(loc.get('country')),'CIRCUIT_COUNTRY')
     need(aliases(c,ext) or norm(ext)==norm(c['id'].split(':',1)[-1]) or {norm(ext),norm(c['id'].split(':',1)[-1])}=={'losail','lusail'} or bool(c.get('name')) and norm(c['name'])==norm(j.get('circuitName')),'CIRCUIT_IDENTITY')
 
 def classification(r,kind,leader_laps):
@@ -232,7 +232,10 @@ def update(base,previous,observations):
         active[sid]=ent;statuses[sid]='PRELIMINARY_IDENTITY_PARTIAL' if ent['unmappedCount'] else 'PRELIMINARY'
     return {**previous,'version':1,'entries':[active[s] for s in sorted(active)]},statuses
 
-def targets(base,now,days=7):
+def targets(base,now,days=7,calendars=()):
+    # F1DB often has a race date only. A weekend session is not gated by race day.
+    # Prior licensed calendar is an optional day-level hint, not evidence of finality.
+    schedule={(c['year'],r['round'],r['date']):r for c in calendars for r in c['rounds']}
     candidates=[]
     for e in base['events']:
         if not e.get('date') or e['status']=='cancelled' or e['season'] not in {now.year-1,now.year,now.year+1}:continue
@@ -241,7 +244,13 @@ def targets(base,now,days=7):
         for s in e['sessions']:
             if s['kind'] not in ENDPOINTS or s['status']=='cancelled':continue
             if s.get('scheduledAt') and now<dt(s['scheduledAt']):continue
-            if not s.get('scheduledAt') and delta<0:continue
+            if not s.get('scheduledAt') and delta<0:
+                if s['kind']=='race':continue
+                r=schedule.get((e['season'],e['round'],e['date']))
+                day=r and r['sessions'].get(s['kind'])
+                if day and now.date()<date.fromisoformat(day):continue
+                # Probe missing pre-race results within the bounded weekend window.
+                # Empty results remain NO_DATA, never a fabricated completion.
             # Primary missing results first; final sessions are still checked within
             # correctionDays, including missing applicable timing/position fields.
             priority=0 if s['status']!='final' or not s['results'] else 1
@@ -251,7 +260,7 @@ def targets(base,now,days=7):
 def poll(base,previous,client,now,policy=POLICY):
     need(policy==POLICY,'OPERATIONAL_POLICY_MISMATCH')
     observations={};attempts={};n=0
-    for e,s in targets(base,now,policy['correctionDays']):
+    for e,s in targets(base,now,policy['correctionDays'],previous.get('calendars',[])):
         sid=s['id']
         if n>=policy['maxRequests']:attempts[sid]='REQUEST_BUDGET';continue
         url=API+f"{e['season']}/{e['round']}/{ENDPOINTS[s['kind']][0]}/?limit=100&offset=0";n+=1
