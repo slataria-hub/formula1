@@ -77,6 +77,8 @@ jobs:
       F1_PUBLIC_PROFILE: circuits-only
       F1_APPROVAL_SHA256: ${{ vars.F1_APPROVAL_SHA256 }}
       F1_AUTO_POLICY_SHA256: ${{ vars.F1_AUTO_POLICY_SHA256 }}
+      F1_FORECAST_RIGHTS_SHA256: ${{ vars.F1_FORECAST_RIGHTS_SHA256 }}
+      F1_FORECAST_STANDING_POLICY_SHA256: ${{ vars.F1_FORECAST_STANDING_POLICY_SHA256 }}
       F1_AUTO_TRUSTED_COMMIT: ${{ vars.F1_AUTO_TRUSTED_COMMIT }}
       GH_TOKEN: ${{ github.token }}
     outputs:
@@ -135,6 +137,8 @@ jobs:
       F1_PUBLIC_PROFILE: circuits-only
       F1_APPROVAL_SHA256: ${{ vars.F1_APPROVAL_SHA256 }}
       F1_AUTO_POLICY_SHA256: ${{ vars.F1_AUTO_POLICY_SHA256 }}
+      F1_FORECAST_RIGHTS_SHA256: ${{ vars.F1_FORECAST_RIGHTS_SHA256 }}
+      F1_FORECAST_STANDING_POLICY_SHA256: ${{ vars.F1_FORECAST_STANDING_POLICY_SHA256 }}
       F1_AUTO_TRUSTED_COMMIT: ${{ vars.F1_AUTO_TRUSTED_COMMIT }}
       GH_TOKEN: ${{ github.token }}
       EXPECTED_TAG: ${{ needs.draft.outputs.tag }}
@@ -170,6 +174,8 @@ jobs:
       PYTHONDONTWRITEBYTECODE: '1'
       F1_AUTO_ENABLED: ${{ vars.F1_AUTO_ENABLED }}
       F1_AUTO_POLICY_SHA256: ${{ vars.F1_AUTO_POLICY_SHA256 }}
+      F1_FORECAST_RIGHTS_SHA256: ${{ vars.F1_FORECAST_RIGHTS_SHA256 }}
+      F1_FORECAST_STANDING_POLICY_SHA256: ${{ vars.F1_FORECAST_STANDING_POLICY_SHA256 }}
       F1_AUTO_TRUSTED_COMMIT: ${{ vars.F1_AUTO_TRUSTED_COMMIT }}
       F1_AUTO_PROTECTION_CONFIRMED: ${{ vars.F1_AUTO_PROTECTION_CONFIRMED }}
       GH_TOKEN: ${{ github.token }}
@@ -203,6 +209,8 @@ jobs:
     env:
       F1_AUTO_ENABLED: ${{ vars.F1_AUTO_ENABLED }}
       F1_AUTO_POLICY_SHA256: ${{ vars.F1_AUTO_POLICY_SHA256 }}
+      F1_FORECAST_RIGHTS_SHA256: ${{ vars.F1_FORECAST_RIGHTS_SHA256 }}
+      F1_FORECAST_STANDING_POLICY_SHA256: ${{ vars.F1_FORECAST_STANDING_POLICY_SHA256 }}
       F1_AUTO_TRUSTED_COMMIT: ${{ vars.F1_AUTO_TRUSTED_COMMIT }}
       F1_AUTO_PROTECTION_CONFIRMED: ${{ vars.F1_AUTO_PROTECTION_CONFIRMED }}
       GH_TOKEN: ${{ github.token }}
@@ -242,6 +250,8 @@ jobs:
       F1_PUBLIC_PROFILE: circuits-only
       F1_AUTO_ENABLED: ${{ vars.F1_AUTO_ENABLED }}
       F1_AUTO_POLICY_SHA256: ${{ vars.F1_AUTO_POLICY_SHA256 }}
+      F1_FORECAST_RIGHTS_SHA256: ${{ vars.F1_FORECAST_RIGHTS_SHA256 }}
+      F1_FORECAST_STANDING_POLICY_SHA256: ${{ vars.F1_FORECAST_STANDING_POLICY_SHA256 }}
       F1_AUTO_TRUSTED_COMMIT: ${{ vars.F1_AUTO_TRUSTED_COMMIT }}
       F1_AUTO_PROTECTION_CONFIRMED: ${{ vars.F1_AUTO_PROTECTION_CONFIRMED }}
       GH_TOKEN: ${{ github.token }}
@@ -302,6 +312,7 @@ jobs:
           python -m unittest discover -s tests -p test_r054b_layer.py -v
           python -m unittest discover -s tests -p test_r054b_release.py -v
           python -m unittest discover -s tests -p test_r054b_supplement.py -v
+          python -m unittest discover -s tests -p test_r17.py -v
           python -m unittest discover -s tests -p test_cloud02_verifier.py -v
           PYTHONPATH=tests python -m unittest test_f1db_import.CoreTests -v
           node --test tests/*.mjs
@@ -346,6 +357,8 @@ jobs:
       F1_PUBLIC_PROFILE: circuits-only
       F1_AUTO_ENABLED: ${{ vars.F1_AUTO_ENABLED }}
       F1_AUTO_POLICY_SHA256: ${{ vars.F1_AUTO_POLICY_SHA256 }}
+      F1_FORECAST_RIGHTS_SHA256: ${{ vars.F1_FORECAST_RIGHTS_SHA256 }}
+      F1_FORECAST_STANDING_POLICY_SHA256: ${{ vars.F1_FORECAST_STANDING_POLICY_SHA256 }}
       F1_AUTO_TRUSTED_COMMIT: ${{ vars.F1_AUTO_TRUSTED_COMMIT }}
       F1_AUTO_PROTECTION_CONFIRMED: ${{ vars.F1_AUTO_PROTECTION_CONFIRMED }}
       GH_TOKEN: ${{ github.token }}
@@ -408,6 +421,8 @@ jobs:
       F1_PUBLIC_PROFILE: circuits-only
       F1_AUTO_ENABLED: ${{ vars.F1_AUTO_ENABLED }}
       F1_AUTO_POLICY_SHA256: ${{ vars.F1_AUTO_POLICY_SHA256 }}
+      F1_FORECAST_RIGHTS_SHA256: ${{ vars.F1_FORECAST_RIGHTS_SHA256 }}
+      F1_FORECAST_STANDING_POLICY_SHA256: ${{ vars.F1_FORECAST_STANDING_POLICY_SHA256 }}
       F1_AUTO_TRUSTED_COMMIT: ${{ vars.F1_AUTO_TRUSTED_COMMIT }}
       F1_AUTO_PROTECTION_CONFIRMED: ${{ vars.F1_AUTO_PROTECTION_CONFIRMED }}
       GH_TOKEN: ${{ github.token }}
@@ -457,6 +472,8 @@ jobs:
       F1_PUBLIC_PROFILE: circuits-only
       F1_AUTO_ENABLED: ${{ vars.F1_AUTO_ENABLED }}
       F1_AUTO_POLICY_SHA256: ${{ vars.F1_AUTO_POLICY_SHA256 }}
+      F1_FORECAST_RIGHTS_SHA256: ${{ vars.F1_FORECAST_RIGHTS_SHA256 }}
+      F1_FORECAST_STANDING_POLICY_SHA256: ${{ vars.F1_FORECAST_STANDING_POLICY_SHA256 }}
       F1_AUTO_TRUSTED_COMMIT: ${{ vars.F1_AUTO_TRUSTED_COMMIT }}
       F1_AUTO_PROTECTION_CONFIRMED: ${{ vars.F1_AUTO_PROTECTION_CONFIRMED }}
       GH_TOKEN: ${{ github.token }}
@@ -510,6 +527,8 @@ jobs:
       F1_PUBLIC_PROFILE: circuits-only
       F1_AUTO_ENABLED: ${{ vars.F1_AUTO_ENABLED }}
       F1_AUTO_POLICY_SHA256: ${{ vars.F1_AUTO_POLICY_SHA256 }}
+      F1_FORECAST_RIGHTS_SHA256: ${{ vars.F1_FORECAST_RIGHTS_SHA256 }}
+      F1_FORECAST_STANDING_POLICY_SHA256: ${{ vars.F1_FORECAST_STANDING_POLICY_SHA256 }}
       F1_AUTO_TRUSTED_COMMIT: ${{ vars.F1_AUTO_TRUSTED_COMMIT }}
       F1_AUTO_PROTECTION_CONFIRMED: ${{ vars.F1_AUTO_PROTECTION_CONFIRMED }}
       GH_TOKEN: ${{ github.token }}
@@ -554,7 +573,7 @@ jobs:
         run: |
           if [[ "$PREPARE" != success ]]; then exit 1; fi
           if [[ "$CANDIDATE" != true ]]; then
-            [[ "$STATUS" == NO_CHANGE || "$STATUS" == NOT_DUE || "$STATUS" == F1DB_NO_CHANGE_OPERATIONAL_DISABLED || "$STATUS" == CODE_ALREADY_CURRENT || "$STATUS" == F1DB_AND_OPERATIONAL_NO_CHANGE || "$STATUS" == OPERATIONAL_NO_ELIGIBLE_OR_WAITING ]] && exit 0
+            [[ "$STATUS" == NO_CHANGE || "$STATUS" == NOT_DUE || "$STATUS" == F1DB_NO_CHANGE_OPERATIONAL_DISABLED || "$STATUS" == CODE_ALREADY_CURRENT || "$STATUS" == F1DB_AND_OPERATIONAL_NO_CHANGE || "$STATUS" == OPERATIONAL_EXPECTED_DATA_WAITING || "$STATUS" == OPERATIONAL_NO_ELIGIBLE_OR_WAITING ]] && exit 0
             echo "DRAFT retained or update blocked"; exit 1
           fi
           if [[ "$CONFIRM" == PASS && "$CONFIRM_JOB" == success ]]; then exit 0; fi
@@ -573,6 +592,8 @@ jobs:
       F1_PUBLIC_PROFILE: circuits-only
       F1_AUTO_ENABLED: ${{ vars.F1_AUTO_ENABLED }}
       F1_AUTO_POLICY_SHA256: ${{ vars.F1_AUTO_POLICY_SHA256 }}
+      F1_FORECAST_RIGHTS_SHA256: ${{ vars.F1_FORECAST_RIGHTS_SHA256 }}
+      F1_FORECAST_STANDING_POLICY_SHA256: ${{ vars.F1_FORECAST_STANDING_POLICY_SHA256 }}
       F1_AUTO_TRUSTED_COMMIT: ${{ vars.F1_AUTO_TRUSTED_COMMIT }}
       F1_AUTO_PROTECTION_CONFIRMED: ${{ vars.F1_AUTO_PROTECTION_CONFIRMED }}
       GH_TOKEN: ${{ github.token }}
@@ -611,6 +632,8 @@ jobs:
       F1_PUBLIC_PROFILE: circuits-only
       F1_AUTO_ENABLED: ${{ vars.F1_AUTO_ENABLED }}
       F1_AUTO_POLICY_SHA256: ${{ vars.F1_AUTO_POLICY_SHA256 }}
+      F1_FORECAST_RIGHTS_SHA256: ${{ vars.F1_FORECAST_RIGHTS_SHA256 }}
+      F1_FORECAST_STANDING_POLICY_SHA256: ${{ vars.F1_FORECAST_STANDING_POLICY_SHA256 }}
       F1_AUTO_TRUSTED_COMMIT: ${{ vars.F1_AUTO_TRUSTED_COMMIT }}
       F1_AUTO_PROTECTION_CONFIRMED: ${{ vars.F1_AUTO_PROTECTION_CONFIRMED }}
       GH_TOKEN: ${{ github.token }}
@@ -665,6 +688,8 @@ jobs:
       F1_PUBLIC_PROFILE: circuits-only
       F1_AUTO_ENABLED: ${{ vars.F1_AUTO_ENABLED }}
       F1_AUTO_POLICY_SHA256: ${{ vars.F1_AUTO_POLICY_SHA256 }}
+      F1_FORECAST_RIGHTS_SHA256: ${{ vars.F1_FORECAST_RIGHTS_SHA256 }}
+      F1_FORECAST_STANDING_POLICY_SHA256: ${{ vars.F1_FORECAST_STANDING_POLICY_SHA256 }}
       F1_AUTO_TRUSTED_COMMIT: ${{ vars.F1_AUTO_TRUSTED_COMMIT }}
       F1_AUTO_PROTECTION_CONFIRMED: ${{ vars.F1_AUTO_PROTECTION_CONFIRMED }}
       GH_TOKEN: ${{ github.token }}

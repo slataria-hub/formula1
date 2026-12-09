@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "reviewer": "Gigabite",
+  "approvedForDerivedForecasts": true,
+  "sources": [
+    "F1DB",
+    "jolpica"
+  ],
+  "nonCommercial": true,
+  "shareAlike": true,
+  "attribution": "F1DB CC BY 4.0; Jolpica-F1 CC BY-NC-SA 4.0; statistical derivative by F1 Analytics, non-commercial/share-alike.",
+  "modelVersions": [
+    "F1DB_JOLPICA_BASELINE_1"
+  ],
+  "revoked": false,
+  "evidence": {
+    "F1DB": {
+      "url": "https://github.com/f1db/f1db/blob/main/LICENSE",
+      "documentSha256": "9e5f1b3c610b9c2da5c313bf81d577a7d1acec686bdb0384edefa6df0f90cd94",
+      "license": "CC BY 4.0",
+      "reviewConclusion": "derived_forecast_noncommercial_admitted"
+    },
+    "jolpica": {
+      "url": "https://github.com/jolpica/jolpica-f1/blob/main/TERMS.md",
+      "documentSha256": "2c196c2ec2faa87b75cf77344f8af78c0a0d122f0844b53b3e764c05427ffdda",
+      "license": "CC BY-NC-SA 4.0",
+      "reviewConclusion": "derived_forecast_noncommercial_admitted"
+    }
+  }
+}

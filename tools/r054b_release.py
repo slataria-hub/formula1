@@ -23,7 +23,7 @@ def validate_policy(raw,pin,code,old_validator):
     b=m.canon(oldshape);app.validate_policy(b,l.sha(b),code,old_validator)
     return d
 
-def descriptor_body(d,legacy_keys):
+def _descriptor_body_legacy(d,legacy_keys):
     m=a();need(set(d)==legacy_keys|EXTRA|{'releaseId'} and d['contractVersion']==2,'DUAL_DESCRIPTOR_FIELDS')
     body={k:v for k,v in d.items() if k!='releaseId'}
     need(l.sha(m.canon(body))==d['releaseId'],'DUAL_RELEASE_ID')
@@ -31,7 +31,7 @@ def descriptor_body(d,legacy_keys):
     for k in ('codeCommit','dataCommit','sourceDataCommit','mediaCommit'):g.hexid(d[k],40)
     m.p.validate_time(d['formedAt']);return body
 
-def materialize(root,d,proof,policy):
+def _materialize_legacy(root,d,proof,policy):
     """Existing F1DB projection, media and rights checks remain mandatory."""
     m=a();p=m.p;p.descriptor_body(d);cc,df,mf=p.resolve_inputs(root,d)
     need(l.sha(mf['manifest.json'])==d['mediaManifestSha256'],'MEDIA_MANIFEST_BINDING')
@@ -46,7 +46,7 @@ def materialize(root,d,proof,policy):
     need({n:m.record(b) for n,b in sorted(files.items())}==d['fileManifest'],'DUAL_FILE_MANIFEST')
     need(not any(m.inspect_bytes(n,b) for n,b in files.items()),'DUAL_SITE_AUDIT');return files
 
-def compose(root,base_descriptor,payload,old_release,policy,at):
+def _compose_legacy(root,base_descriptor,payload,old_release,policy,at):
     m=a();p=m.p;cc,df,mf=p.resolve_inputs(root,base_descriptor)
     need(b'function r054bLoadOperational(' in cc['app.mjs'],'APPLICATION_LAYER_UNSUPPORTED')
     raw,meta=l.pack(df['official.json'],payload,policy)
@@ -83,14 +83,17 @@ def prepare(store,out,pol,pin,code,h,s):
     from r054b_transport import Client
     now=datetime.now(timezone.utc);client=Client(out/'private-operational-cache',now,max_requests=policy['maxRequests'])
     payload,coverage=l.poll(base,oldpayload,client,now,policy)
+    forecast_changed=False
+    if pol['version']==5:
+        import r17_authority as forecast
+        forecast_changed=forecast.prepare_optional(base,df['official.json'],client,now,out,oldfiles)
     # Print counts/codes only, not rows or source response bodies.
     safe={'status':report['status'],'checkedAt':now.isoformat(),'operationalAttempts':coverage['attempts'],'operationalSessions':coverage['sessions'],'calendarYearsMissing':coverage['calendarYearsMissing'],'unsupported':coverage['unsupported'],'supplemental':coverage['supplemental']}
     print('F1_OPERATIONAL_SUMMARY',m.canon(safe).decode(),flush=True)
     changed=payload!=oldpayload
-    if historical is None and not changed and not first_dual(old):
-        statuses=list(coverage['sessions'].values());attempts=list(coverage['attempts'].values());supplement=list(coverage['supplemental'].values())
-        blocked=any(x in ('REVIEW_REQUIRED','CORRECTION_REVIEW_REQUIRED','CONFLICT','IDENTITY_REVIEW_REQUIRED','SOURCE_ERROR','RATE_LIMITED','NOT_FOUND','REQUEST_BUDGET','PARTIAL_SOURCE_RETAINED','HISTORICAL_INCOMPLETE','HISTORICAL_PENDING','PRELIMINARY_IDENTITY_PARTIAL') for x in statuses+attempts) or any(x.startswith('STANDING_') or x in ('UNAVAILABLE_OR_REVIEW','UNAVAILABLE_OR_INCOMPLETE_RETAINED','CORRECTION_REVIEW_REQUIRED','NO_DATA') for x in supplement)
-        status='OPERATIONAL_PARTIAL_OR_BLOCKED' if blocked else 'F1DB_AND_OPERATIONAL_NO_CHANGE' if report['status']=='NO_CHANGE' and attempts and all(x=='OBSERVED' for x in attempts) else 'OPERATIONAL_NO_ELIGIBLE_OR_WAITING' if report['status']=='NO_CHANGE' else 'F1DB_REVIEW_REQUIRED_OPERATIONAL_NO_CHANGE'
+    if historical is None and not changed and not forecast_changed and not first_dual(old):
+        from r17_status import classify
+        status,successful,expected=classify(report,coverage,now.year)
         return {'status':status},None
     if b'function r054bLoadOperational(' not in oldfiles['app.mjs']:
         # Never publish an operational layer that the currently accepted app cannot display.
@@ -162,7 +165,7 @@ def validate_transition(base,oldpayload,newpayload):
         if old_s.get(y)!=ts:verified_points_delta(base,newpayload,y,ts[0]['afterRound'],ts)
 
 
-def prepare_code(store,out,pol,pin,code,h,s):
+def _prepare_code_legacy(store,out,pol,pin,code,h,s):
     m=a();import r054c_continuity as c
     raw,prior=c.prior_for_attempt(store,h,s,pin,code);f,old=m.resolve_entry(store.repo,prior['current'],pol,pin,code);m.check(f)
     if old['contractVersion']==1:return app.prepare_code(store,out,pol,pin,code,h,s)
@@ -198,8 +201,9 @@ def prepare_manual(store,out,pol,pin,code,h,s,oldfiles,old,manual,doc):
 
 def resolve(root,commit,pol,pin,code,ap,*,expected_baseline=None,expected_run=None,expected_state=None,proof_verifier=None):
     m=a();import r054c_continuity as c
-    need(pol['version']==4 and ap['kind'] in (KIND,CODE_KIND,MANUAL_KIND),'DUAL_AUTHORITY')
+    need(pol['version'] in (4,5) and ap['kind'] in (KIND,CODE_KIND,MANUAL_KIND),'DUAL_AUTHORITY')
     r=m.p.tree_files(root,commit,m.AUTO_FILES);d=m.parse_json(r['release.json']);m.p.descriptor_body(d);proof=m.parse_json(r['review.json'])
+    if 'forecastExtension' in d:need(pol['version']==5,'FORECAST_SIGNER_GENERATION')
     need(d['contractVersion']==2 and (d['publicationAuthorized'],d['verificationStatus'],d['rightsStatus'])==(True,'passed','verified'),'DUAL_PUBLICATION_CONTRACT')
     expected=dict(kind=ap['kind'],decision='publish_dual_layer' if ap['kind']==KIND else 'publish_manual_reviewed' if ap['kind']==MANUAL_KIND else 'publish_code_only',policySha256=pin,trustedCommit=code,releaseId=d['releaseId'],reviewSha256=l.sha(r['review.json']),**{k:d[k] for k in g.CODE_FIELDS})
     need(set(ap)==set(expected)|{'baseline','runId','runAttempt','at','stateCommit'} and all(ap.get(k)==v for k,v in expected.items()) and m.canon(ap)==r['auto-approval.json'] and m.canon(proof)==r['review.json'],'DUAL_APPROVAL_BINDING')
@@ -209,11 +213,19 @@ def resolve(root,commit,pol,pin,code,ap,*,expected_baseline=None,expected_run=No
     store=m.Store(root);_,attempt=c.read_state(store,ap['stateCommit'],pin,code);raw,prior=c.prior_for_attempt(store,ap['stateCommit'],attempt,pin,code);need(attempt['runId']==ap['runId'] and attempt['current']==be,'DUAL_ATTEMPT_MISMATCH')
     g.verify_ancestor(root,be['releaseCommit'],commit);oldfiles,old=m.resolve_entry(root,be,pol,pin,code);need(d['previousReleaseId']==old['releaseId'],'DUAL_PREVIOUS_RELEASE')
     policy=pol['operational'];payload=proof['operational'];oldpayload=prior_payload(oldfiles,old,policy)
+    extra=set()
+    if 'forecastExtension' in d:
+        from r17_authority import verify_release_rights
+        verify_release_rights(root,d,proof,pol,code)
+        extra={'forecast','forecastRights'}
     files=materialize(root,d,proof,policy)
     if ap['kind']==KIND:
-        need(set(proof)=={'operational','operationalManifest','historicalReview','coverage'} and d['codeCommit']==old['codeCommit'],'DUAL_SPORT_SCOPE')
+        need(set(proof)=={'operational','operationalManifest','historicalReview','coverage'}|extra and d['codeCommit']==old['codeCommit'],'DUAL_SPORT_SCOPE')
+        if extra:
+            from r17_authority import verify_new_forecast
+            verify_new_forecast(d,old,proof)
         check_historical(root,old,d,proof);validate_coverage(m.parse_json(files['official.json']),proof['coverage']);validate_transition(m.parse_json(files['official.json']),oldpayload,payload)
-        need(proof['historicalReview'] is not None or payload!=oldpayload or first_dual(old),'DUPLICATE_OPERATIONAL_RELEASE')
+        need(proof['historicalReview'] is not None or payload!=oldpayload or first_dual(old) or d.get('forecastExtension')!=old.get('forecastExtension'),'DUPLICATE_OPERATIONAL_RELEASE')
     elif ap['kind']==MANUAL_KIND:
         need(set(proof)=={'operational','operationalManifest','intent','ownerIntentSha256'} and old['contractVersion']==2,'DUAL_MANUAL_SCOPE')
         doc=proof['intent'];original=doc['details']['manualCommit'];g.verify_ancestor(root,original,commit)
@@ -225,8 +237,24 @@ def resolve(root,commit,pol,pin,code,ap,*,expected_baseline=None,expected_run=No
         expected_d,_=compose(root,manual,expected_payload,old['releaseId'],policy,d['formedAt'])
         need(d==expected_d and payload==expected_payload,'DUAL_MANUAL_RECONCILIATION')
     else:
-        need(set(proof)=={'operational','operationalManifest','intent','ownerIntentSha256','changedSiteFiles'} and ap['runAttempt']=='1' and old['contractVersion']==2,'DUAL_CODE_SCOPE')
+        need(set(proof)=={'operational','operationalManifest','intent','ownerIntentSha256','changedSiteFiles'}|extra and ap['runAttempt']=='1' and old['contractVersion']==2,'DUAL_CODE_SCOPE')
         wanted=app.make_intent(root,attempt['parent'],raw,prior,old,d['codeCommit'],pin,code,live=expected_run is not None)
         need(proof['intent']==wanted and proof['ownerIntentSha256']==l.sha(m.canon(wanted)) and proof['changedSiteFiles']==app.code_delta(old,d) and all(old[k]==d[k] for k in EXTRA-{'previousReleaseId'}) and payload==oldpayload,'DUAL_CODE_BINDING')
+        need(d.get('forecastExtension')==old.get('forecastExtension'),'CODE_FORECAST_CHANGED')
         if expected_run is not None:app.require_code_intent(wanted)
     files['release-manifest.json']=m.canon({**d,'approvalRecord':ap,'approvalSha256':l.sha(r['auto-approval.json']),'releaseCommit':commit});need(not m.inspect_bytes('release-manifest.json',files['release-manifest.json']),'DUAL_MANIFEST_AUDIT');return files,d
+
+# R17 extension wrappers: no-extension v2 uses exact legacy verifier.
+def descriptor_body(d,legacy_keys):
+    import r17_authority as f
+    return f.descriptor(d,legacy_keys,_descriptor_body_legacy)
+def materialize(root,d,proof,policy):
+    import r17_authority as f
+    return f.materialize(root,d,proof,policy,_materialize_legacy)
+def compose(root,base_descriptor,payload,old_release,policy,at):
+    import r17_authority as f
+    return f.compose(root,base_descriptor,payload,old_release,policy,at,_compose_legacy)
+
+def prepare_code(store,out,pol,pin,code,h,s):
+    import r17_authority as f
+    return f.prepare_code(store,out,pol,pin,code,h,s,_prepare_code_legacy)
