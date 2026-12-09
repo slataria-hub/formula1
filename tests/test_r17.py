@@ -122,6 +122,12 @@ class TestR17(unittest.TestCase):
         revoked=copy.deepcopy(standing);revoked['revoked']=True
         self.assertRaises(ValueError,a.validate_standing,revoked,f.sha(f.canon(revoked)))
         self.assertRaises(ValueError,a.derive_rights,standing,'c'*64,'UNKNOWN_MODEL')
+    def test_v6_policy_contract(self):
+        import auto_release as ar
+        sp=Path(__file__).resolve().parents[1]/'references/r054a-public-policy.json'
+        raw=sp.read_bytes();p=a.validate_policy(raw,f.sha(raw),'6f2c46e327cba185f86bc425fac30539b41cb27a',ar.policy_v1)
+        self.assertEqual(p['version'],6);self.assertEqual(p['previous'],a.PREVIOUS_V5)
+        self.assertEqual(p['forecast'],a.CAPABILITY)
     def test_prepare_optional_uses_standing_policy(self):
         h=Harness();sp=Path(__file__).resolve().parents[1]/'references/forecast-standing-policy.json'
         standing=json.loads(sp.read_text(encoding='utf-8'));pin=f.sha(f.canon(standing))
