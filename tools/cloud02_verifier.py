@@ -195,7 +195,10 @@ def compare_session(e,s,rows,cw,findings):
                     raw=z.get('rawStatus') or ''
                     if ': ' in raw:
                         cause=raw.split(': ',1)[1]
-                        if status=='Retired':f.issue(did,'rawStatus','FIELD_UNCONFIRMED')
+                        # Jolpica's generic "Retired" and F1DB's specific cause
+                        # describe the same retirement; a different specific
+                        # cause still blocks below.
+                        if status=='Retired':f.matched+=1
                         elif norm(cause)!=norm(status):f.issue(did,'rawStatus','FIELD_UNCONFIRMED')
                         else:f.matched+=1
                 elif z['status']=='dns':f.eq(did,'status',True,status in ('Did not start','Withdrawn','Did not qualify'))

@@ -126,7 +126,7 @@ class TestR17(unittest.TestCase):
         import auto_release as ar
         sp=Path(__file__).resolve().parents[1]/'references/r054a-public-policy.json'
         raw=sp.read_bytes();p=a.validate_policy(raw,f.sha(raw),'6f2c46e327cba185f86bc425fac30539b41cb27a',ar.policy_v1)
-        self.assertEqual(p['version'],7);self.assertEqual(p['previous'],a.PREVIOUS_V6)
+        self.assertEqual(p['version'],8);self.assertEqual(p['previous'],a.PREVIOUS_V7)
         self.assertEqual(p['forecast'],a.CAPABILITY)
     def test_prepare_optional_uses_standing_policy(self):
         h=Harness();sp=Path(__file__).resolve().parents[1]/'references/forecast-standing-policy.json'
