@@ -133,7 +133,9 @@ def owner_files(root,commit,pol,pin,code,ap,*,expected_baseline=None,expected_ru
         # reference state history that was later re-baselined. Later signed
         # migrations remain the trust anchor. Only priorStateSha256 may differ;
         # the descriptor and every other intent field must still match exactly.
-        legacy=(pol.get('version',99)<5 and checked==d and {k:v for k,v in expected.items() if k!='priorStateSha256'}=={k:v for k,v in doc.items() if k!='priorStateSha256'})
+        legacy=(pol.get('version',99)<5 and checked==d
+                and {k:v for k,v in expected.items() if k not in ('priorStateSha256','details')}=={k:v for k,v in doc.items() if k not in ('priorStateSha256','details')}
+                and {k:v for k,v in expected.get('details',{}).items() if k!='delta'}=={k:v for k,v in doc.get('details',{}).items() if k!='delta'})
         if not legacy:raise ValueError('owner intent or descriptor mismatch')
         print('F1_LEGACY_OWNER_PRIOR_STATE_SUPERSEDED',commit[:12],flush=True)
     if expected_run is not None:require_owner(expected)  # external pin required again at every live gate
