@@ -28,7 +28,7 @@ class ReleaseTests(unittest.TestCase):
         h.core.prepare_f1db_candidate=lambda *args:({'status':'NO_CHANGE'},None)
         h.core.stamp=lambda:NOW.isoformat()
         with tempfile.TemporaryDirectory() as tmp,patch('r054b_transport.Client',return_value=client),patch.object(r,'datetime',types.SimpleNamespace(now=lambda tz:NOW)),patch.dict(os.environ,{'GITHUB_RUN_ID':'1','GITHUB_RUN_ATTEMPT':'1'}):
-            out=Path(tmp);report,d=r.prepare(types.SimpleNamespace(repo=None),out,{'operational':l.POLICY},'a'*64,'b'*40,'c'*40,{'current':{'releaseId':h.d['releaseId']}})
+            out=Path(tmp);report,d=r.prepare(types.SimpleNamespace(repo=None),out,{'version':4,'operational':l.POLICY},'a'*64,'b'*40,'c'*40,{'current':{'releaseId':h.d['releaseId']}})
             self.assertEqual(report['status'],'OPERATIONAL_CANDIDATE');self.assertEqual(len(client.calls),1);self.assertEqual(d['officialSha256'],h.d['officialSha256']);self.assertEqual(d['previousReleaseId'],h.d['releaseId']);self.assertEqual(l.parse((out/'review.json').read_bytes())['historicalReview'],None)
     def test_dual_site_keeps_exact_official_and_rights(self):
         d,proof=self.h.compose();f=r.materialize(None,d,proof,l.POLICY);self.assertEqual(f['official.json'],self.h.raw);self.assertIn(b'CC BY-NC-SA 4.0',f['SOURCE.txt']);self.assertEqual(l.sha(f['operational.json']),d['operationalSha256']);self.assertEqual(d['previousReleaseId'],self.h.d['releaseId'])

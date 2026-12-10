@@ -15,7 +15,7 @@ INTENT_KIND='F1_CODE_INTENT_V3'
 
 
 def a():return g.core()
-def modern(pol):return pol.get('version') in (2,3,4)
+def modern(pol):return pol.get('version') in (2,3,4,5,6,7,8)
 def sha(raw):return g.sha(raw)
 def canon(obj):return a().canon(obj)
 def validate_policy(raw,pin,code,old_validator):
@@ -45,10 +45,14 @@ def chain(store,pol,pin,code):
         path=g.OLD_POLICY if (pc,pp)==(g.OLD_CODE,g.OLD_PIN) else g.NEW_POLICY
         raw=store.git('show',pc+':'+path);old=m.policy_value(raw,pp,pc)
         if pol['basePolicy']!=(old if old['version']==1 else old['basePolicy']):raise ValueError('root policy semantics changed')
+        if pol['version']==5 and (old['version']!=4 or any(pol[k]!=old[k] for k in ('basePolicy','intervalMinutes','application','codeOnly','manualAdmission','ownerRollback','interruptedRecovery','operational'))):raise ValueError('v5 predecessor semantics differ')
+        if pol['version']==6 and (old['version']!=5 or any(pol[k]!=old[k] for k in ('basePolicy','intervalMinutes','application','codeOnly','manualAdmission','ownerRollback','interruptedRecovery','operational','forecast'))):raise ValueError('v6 predecessor semantics differ')
+        if pol['version']==7 and (old['version']!=6 or any(pol[k]!=old[k] for k in ('basePolicy','intervalMinutes','application','codeOnly','manualAdmission','ownerRollback','interruptedRecovery','operational','forecast'))):raise ValueError('v7 predecessor semantics differ')
+        if pol['version']==8 and (old['version']!=7 or any(pol[k]!=old[k] for k in ('basePolicy','intervalMinutes','application','codeOnly','manualAdmission','ownerRollback','interruptedRecovery','operational','forecast'))):raise ValueError('v8 predecessor semantics differ')
         if pol['version']==4 and (old['version']!=3 or any(pol[k]!=old[k] for k in ('intervalMinutes','application','codeOnly','manualAdmission','ownerRollback','interruptedRecovery'))):raise ValueError('v4 predecessor semantics differ')
         if pol['version']==3 and old['version'] not in (2,3):raise ValueError('skip predecessor generation')
         if pol['version']==2 and old['version']!=1:raise ValueError('invalid legacy predecessor')
-        if old['version'] in (3,4) and old['application']!=pol['application']:raise ValueError('application scope changed without separate protocol')
+        if old['version'] in (3,4,5,6,7,8) and old['application']!=pol['application']:raise ValueError('application scope changed without separate protocol')
         pol,pin,code=old,pp,pc
 
 
@@ -90,12 +94,11 @@ def verify_lineage(store,head,pol,pin,code,*,current_anchor=True):
             if g.parent(store,cursor)!=s['parent']:raise ValueError('lineage parent mismatch')
         raw,s=read_state(store,cursor,ph,pc);oldhead=s['parent'];prev,oh,oc=rows[i+1];oldraw,old=read_state(store,oldhead,oh,oc)
         g.validate_migrated(old,oldhead,s,ph,pc)
-        import r054d_recovery as recovery
-        recovery.require_quiescent(old)
+        require_quiescent_or_abandonable(store,old,oh,oc)
         if i==0:
             first=cursor
             if current_anchor:
-                if p['version'] in (3,4):require_migration_intent(oldhead,oldraw,p,ph,pc)
+                if p['version'] in (3,4,5,6,7,8):require_migration_intent(oldhead,oldraw,p,ph,pc)
                 else:g.owner_intent(oldhead,oldraw,pc,ph)
         tip=oldhead
     if first is None:raise ValueError('no migration boundary')
@@ -105,14 +108,29 @@ def verify_lineage(store,head,pol,pin,code,*,current_anchor=True):
 def prior_for_migration(store,pol,pin,code,head):
     m=a();rows=chain(store,pol,pin,code);prev,ph,pc=rows[1];raw,s=read_state(store,head,ph,pc);require_migration_intent(head,raw,pol,pin,code)
     import r054d_recovery as recovery
-    recovery.require_quiescent(s)
-    if prev['version'] in (3,4):verify_lineage(store,head,prev,ph,pc,current_anchor=False)
+    require_quiescent_or_abandonable(store,s,ph,pc)
+    if prev['version'] in (3,4,5,6,7,8):verify_lineage(store,head,prev,ph,pc,current_anchor=False)
     elif prev['version']==2:
         # Verify the historic V1 -> V2 boundary without using the new generation's owner variables.
         verify_lineage(store,head,prev,ph,pc,current_anchor=False)
     for e in (s['current'],s['previous']):
         if e is not None:m.resolve_entry(store.repo,e,pol,pin,code)
     return raw,s
+
+
+def require_quiescent_or_abandonable(store,s,ph,pc):
+    """Migration must not proceed from an interrupted attempt unless the attempt is
+    provably pre-publication: the release pointer set is unchanged from its parent,
+    so no deployment or publication ever happened."""
+    import r054d_recovery as recovery
+    if not recovery.unresolved(s):
+        return
+    if s.get('event')!='attempt' or s.get('parent') is None:
+        recovery.require_quiescent(s)
+    praw,pstate=read_state(store,s['parent'],ph,pc)
+    for key in ('current','previous','lastSuccessfulCheck'):
+        if s.get(key)!=pstate.get(key):
+            recovery.require_quiescent(s)
 
 
 def migrate_create(store,out,pol,pin,code):
@@ -180,7 +198,7 @@ def prepare_code(store,out,pol,pin,code,h,s):
 
 def code_files(root,commit,pol,pin,code,ap,*,expected_baseline=None,expected_run=None,expected_state=None,proof_verifier=None):
     m=a();import r054c_continuity as c
-    if pol['version'] not in (3,4):raise ValueError('wrong application authority')
+    if pol['version'] not in (3,4,5,6,7,8):raise ValueError('wrong application authority')
     r=m.p.tree_files(root,commit,m.AUTO_FILES);d=m.parse_json(r['release.json']);m.p.descriptor_body(d);proof=m.parse_json(r['review.json']);doc=proof['intent']
     expected=dict(kind=CODE_KIND,decision='publish_code_only',policySha256=pin,trustedCommit=code,releaseId=d['releaseId'],reviewSha256=sha(r['review.json']),**{k:d[k] for k in g.CODE_FIELDS})
     if set(ap)!=set(expected)|{'baseline','runId','runAttempt','at','stateCommit'} or any(ap.get(k)!=v for k,v in expected.items()) or canon(ap)!=r['auto-approval.json'] or canon(proof)!=r['review.json'] or (d['publicationAuthorized'],d['verificationStatus'],d['rightsStatus'])!=(True,'passed','verified'):raise ValueError('code approval binding')

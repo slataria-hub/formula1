@@ -3,6 +3,7 @@ Jolpica is consulted only for changed calendar/session/standings records.
 Unsupported/missing/mismatched evidence stays BLOCKED, never filled from F1DB.
 """
 import collections
+import copy
 import hashlib
 import json
 import re
@@ -22,9 +23,25 @@ KINDS = {'race':('results','Results'), 'qualifying':('qualifying','QualifyingRes
 
 def sporting(x):
     if isinstance(x, dict):
-        return {k:sporting(v) for k,v in x.items() if k not in ('sourceIds','sources','datasetStatus')}
+        # rawStatus is an explanatory annotation (specific DNF cause), not a
+        # sporting result; it is still compared by the field-level verifier.
+        return {k:sporting(v) for k,v in x.items() if k not in ('sourceIds','sources','datasetStatus','rawStatus')}
     if isinstance(x, list): return [sporting(v) for v in x]
     return x
+
+def session_changed(previous,current):
+    """Historical session change test with two evidence-backed allowances:
+    rawStatus annotations are ignored, and a known grid slot replaced by an
+    unknown value is a conservative downgrade, never an inferred change."""
+    if sporting(previous)==sporting(current):
+        return False
+    old=copy.deepcopy(previous);new=copy.deepcopy(current)
+    old_rows={r['driverId']:r for r in old.get('results',[])}
+    for row in new.get('results',[]):
+        prior=old_rows.get(row.get('driverId'))
+        if prior is not None and row.get('gridPosition') is None and prior.get('gridPosition') is not None:
+            row['gridPosition']=prior['gridPosition']
+    return sporting(old)!=sporting(new)
 
 def delta(old,new):
     """Existing final records are immutable for automatic authorization. No guess on ID changes."""
@@ -47,7 +64,7 @@ def delta(old,new):
         for s in e['sessions']:
             p=ps.get(s['kind'])
             if p and p['id']!=s['id']:review.append('session identity changed '+s['id']);continue
-            if p is not None and sporting(p)==sporting(s):continue
+            if p is not None and not session_changed(p,s):continue
             if p and p['status']=='final':review.append('historical final session '+s['id']);continue
             if s['status']=='final':
                 if prev and prev['status']=='completed':review.append('new final historical session '+s['id'])
