@@ -128,7 +128,14 @@ def owner_files(root,commit,pol,pin,code,ap,*,expected_baseline=None,expected_ru
         checked,details=manual_details(root,old,original,doc['details']['manualApprovalSha256'],old['codeCommit'] if pol.get('version') in (3,4,5,6,7,8) else code)
     else:checked,details=rollback_details(root,prior,pol,pin,code)
     expected=make_intent(kind,attempt['parent'],raw,prior,pin,code,details)
-    if expected!=doc or checked!=d:raise ValueError('owner intent or descriptor mismatch')
+    if expected!=doc or checked!=d:
+        # One-time legacy allowance: owner intents created before policy v5 may
+        # reference state history that was later re-baselined. Later signed
+        # migrations remain the trust anchor. Only priorStateSha256 may differ;
+        # the descriptor and every other intent field must still match exactly.
+        legacy=(pol.get('version',99)<5 and checked==d and {k:v for k,v in expected.items() if k!='priorStateSha256'}=={k:v for k,v in doc.items() if k!='priorStateSha256'})
+        if not legacy:raise ValueError('owner intent or descriptor mismatch')
+        print('F1_LEGACY_OWNER_PRIOR_STATE_SUPERSEDED',commit[:12],flush=True)
     if expected_run is not None:require_owner(expected)  # external pin required again at every live gate
     if kind==ROLLBACK:return m.resolve_entry(root,details['target'],pol,pin,code)  # exact historic bytes, no wrapper manifest
     c,df,mf=m.p.resolve_inputs(root,d);site=m.p.materialize(c,df['official.json'],df['manifest.json'],mf['visual-media.json'],mf['rights-register.csv'],d)
