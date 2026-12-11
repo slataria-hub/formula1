@@ -33,7 +33,7 @@ def gate():
     polraw=(ROOT/'references/r054a-public-policy.json').read_bytes()
     if sha(polraw)!=pin:raise ValueError('policy mismatch')
     pol=json.loads(polraw)
-    if pol['version'] not in (2,3,4,5,6,7,8,9):raise ValueError('migration required')
+    if pol['version'] not in (2,3,4,5,6,7,8,9,10):raise ValueError('migration required')
     if e.get('GITHUB_EVENT_NAME')=='workflow_dispatch':return True,'MANUAL'
     if e.get('GITHUB_EVENT_NAME')!='schedule':raise ValueError('event type')
     h=read_tip('f1-publication-state');raw=git('show',h+':state.json');attest(raw,code);s=json.loads(raw)
