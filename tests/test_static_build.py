@@ -3,7 +3,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'tools'))
 from build_preview import build
-from static_build import sha, media_info
+from static_build import CUSTOM_MEDIA, sha, media_info
 from validate_data import read
 class StaticBuildTests(unittest.TestCase):
     def setUp(self):
@@ -14,6 +14,7 @@ class StaticBuildTests(unittest.TestCase):
         a,b=self.base/'a',self.base/'b'
         build(self.src,a,mode='pages',synthetic=True);build(self.src,b,mode='pages',synthetic=True)
         x,y=[read(p/'build-manifest.json') for p in (a,b)]
+        self.assertTrue((a/CUSTOM_MEDIA).is_file())
         self.assertEqual(x['files'],y['files']);self.assertFalse(x['publicationAuthorized']);self.assertEqual(x['mode'],'synthetic-draft');self.assertTrue(x['syntheticMediaOnly']);self.assertEqual(x['sportingDataStatus'],'draft');self.assertIn('not imply private',x['visibility'])
         self.assertEqual(set(x['files']),{p.name for p in a.iterdir()}-{'build-manifest.json'})
     def test_missing_media_fails_closed(self):

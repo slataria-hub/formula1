@@ -13,14 +13,15 @@ import tempfile
 
 from activate_update import private_path, draft, json_bytes
 from persist_draft import verify as verify_data
-from static_build import ASSETS, parse_json, sha, build_manifest, media_info, data_bytes
+from static_build import ASSETS, CUSTOM_MEDIA, SITE_ASSETS, parse_json, sha, build_manifest, media_info, data_bytes
 from media_catalog import catalog_for_verified_data
 from repository_audit import inspect_bytes
 
 HEX=re.compile(r'[0-9a-f]{64}')
 COMMIT=re.compile(r'[0-9a-f]{40}')
-SITE=set(ASSETS)|{'official.json','build-manifest.json'}
+SITE=set(SITE_ASSETS)|{'official.json','build-manifest.json'}
 FILES=SITE|{'data-manifest.json','media-manifest.json','rights-register.csv','release-manifest.json'}
+LEGACY_FILES=FILES-{CUSTOM_MEDIA}
 POINTERS={'latest_checked':None,'last_valid_draft':None,'previous_valid_draft':None,'current_published':None,'previous_published':None}
 
 def canon(obj):return json.dumps(obj,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False).encode()
@@ -38,6 +39,12 @@ def load_files(root,names):
         if p.is_symlink() or not p.is_file():raise ValueError('nonregular release file')
         result[name]=p.read_bytes()
     return result
+
+
+def release_files(root):
+    names={p.name for p in Path(root).iterdir()}
+    if names not in (FILES,LEGACY_FILES):raise ValueError('unexpected release files')
+    return names
 
 def checked_material(files,data_commit, *, populate=False):
     if not isinstance(data_commit,str) or not COMMIT.fullmatch(data_commit):raise ValueError('invalid data commit')
@@ -57,10 +64,13 @@ def checked_material(files,data_commit, *, populate=False):
     if prov.get('codeCommit')!=code:raise ValueError('inconsistent code provenance')
     for name in set(ASSETS)-{'visual-media.json'}:
         if prov['sourceFiles'].get('web/preview/'+name)!=sha(files[name]):raise ValueError('source hash mismatch')
+    if CUSTOM_MEDIA in files and prov['sourceFiles'].get('web/preview/'+CUSTOM_MEDIA)!=sha(files[CUSTOM_MEDIA]):raise ValueError('source hash mismatch')
     if b.get('mode') not in ('local-draft','pages-private-rehearsal'):raise ValueError('only local pending-rights builds can be retained here')
     if not isinstance(b.get('builtAt'),str) or not b['builtAt']:raise ValueError('missing build timestamp')
     info=media_info(media,data,binding,rehearsal=True,official_sha=sha(raw))
-    expected=build_manifest({n:files[n] for n in SITE-{'build-manifest.json'}},data,info,code_commit=code,mode=b['mode'],input_sha=sha(raw),timestamp=b['builtAt'],provenance=prov)
+    site=set(files)&(set(SITE)-{'build-manifest.json'})
+    if site not in ({n for n in SITE if n!='build-manifest.json'},set(ASSETS)|{'official.json'}):raise ValueError('unexpected release files')
+    expected=build_manifest({n:files[n] for n in site},data,info,code_commit=code,mode=b['mode'],input_sha=sha(raw),timestamp=b['builtAt'],provenance=prov)
     if b!=expected:raise ValueError('build manifest mismatch')
     if any(inspect_bytes(n,files[n]) for n in SITE):raise ValueError('security screening blocked release')
     return dict(contractVersion=1,codeCommit=code,codeSourceSha256=prov['sourceSha256'],dataCommit=data_commit,dataCommitBinding='caller-supplied; compare against trusted Git object before cloud use',mediaVersion=mm['mediaVersion'],sourceTag=meta['release']['tag'],schemaVersion=data['schemaVersion'],officialSha256=sha(raw),mediaSha256=sha(media),formedAt=b['builtAt'],verificationStatus='structural_pass_independent_pending',rightsStatus='pending',publicationAuthorized=False,storageScope='local-only; not a privacy guarantee',files={n:record(v) for n,v in sorted(files.items())})
@@ -71,7 +81,7 @@ def manifest(files,data_commit):
     return dict(body,releaseId=sha(canon(body)),createdAt=datetime.now(timezone.utc).isoformat())
 
 def verify_release(directory):
-    f=load_files(directory,FILES); r=parse_json(f.pop('release-manifest.json'))
+    f=load_files(directory,release_files(directory)); r=parse_json(f.pop('release-manifest.json'))
     created=r.pop('createdAt',None); rid=r.pop('releaseId',None)
     if not isinstance(created,str):raise ValueError('missing release timestamp')
     datetime.fromisoformat(created)
@@ -133,7 +143,7 @@ class ReleaseStore:
         tmp=Path(tempfile.mkdtemp(prefix='.restore-',dir=dest.parent))
         try:
             copy=tmp/rid;shutil.copytree(self.versions/rid,copy)
-            copied=load_files(copy,FILES);meta=parse_json(copied.pop('release-manifest.json'))
+            copied=load_files(copy,release_files(copy));meta=parse_json(copied.pop('release-manifest.json'))
             if meta!=r or {n:record(v) for n,v in copied.items()}!=r['files']:raise ValueError('restored bytes differ')
             # Exact copy to new local directory; pointers unchanged. No deployment.
             if dest.exists():raise FileExistsError('restore destination exists')

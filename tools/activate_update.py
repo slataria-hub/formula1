@@ -12,7 +12,7 @@ import tempfile
 import uuid
 
 from audit_championships import audit
-from build_preview import ASSETS
+from static_build import ASSETS, SITE_ASSETS
 from check_update import check_update
 from prepare_update import user_payload
 from validate_data import ROOT, read, validate
@@ -113,7 +113,7 @@ class Managed:
         try:
             for name in ('site', 'backups', 'journal'):
                 (tmp/name).mkdir()
-            for name in ASSETS:
+            for name in SITE_ASSETS:
                 shutil.copyfile(ROOT/'web'/'preview'/name, tmp/'site'/name)
             atomic_write(tmp/'site'/'official.json', raw)
             # Exact baseline bytes are required by prepare_update's hash gate.
