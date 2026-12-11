@@ -6,7 +6,7 @@ import pages_release as p
 from activate_update import json_bytes,sports_digest
 from persist_draft import manifest,SEED
 from media_catalog import inventory
-from static_build import ASSETS,sha
+from static_build import ASSETS,CUSTOM_MEDIA,sha
 from release_store import canon,record
 
 class GateTests(unittest.TestCase):
@@ -14,7 +14,7 @@ class GateTests(unittest.TestCase):
         self.d=json.loads((ROOT/'examples/synthetic-dataset.json').read_bytes());self.d['datasetStatus']='draft';s=self.d['sources'][0];s.update(provider='F1DB',revision=SEED['tag'],sha256=SEED['sha256']);e=self.d['events'][0];e.update(status='scheduled',externalEventId='f1db:race-1',grandPrixKey='f1db:gp-1');e['sessions'][0].update(status='scheduled',results=[])
         self.rawdraft=json_bytes(self.d);self.md=manifest(self.rawdraft,SEED,None);self.d['datasetStatus']='verified';self.raw=json_bytes(self.d);self.meta=json_bytes(dict(self.md,datasetStatus='verified',publicationAuthorized=True,independentVerification='passed',officialSha256=sha(self.raw),sportsSha256=sports_digest(self.d)))
         self.media=json_bytes(dict(version=1,photos={self.d['drivers'][0]['id']:dict(src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1ZkAAAAASUVORK5CYII=',source='https://example.invalid/fixture',author='synthetic test',license='CC BY 4.0')},logos={},circuits={}))
-        self.code={n:(ROOT/'web/preview'/n).read_bytes() for n in set(ASSETS)-{'visual-media.json'}};self.code['media.mjs']=b'export const FLAGS={};\n'
+        self.code={n:(ROOT/'web/preview'/n).read_bytes() for n in set(ASSETS)-{'visual-media.json'}};self.code['media.mjs']=b'export const FLAGS={};\n';self.code[CUSTOM_MEDIA]=b'{"version":1,"photos":{},"logos":{}}'
         self.rows=inventory(self.media,self.code['media.mjs']);self.rows=[dict(r,verificationStatus='verified',publicAllowed='YES',evidence='https://example.invalid/test-only') for r in self.rows];self.reg=self.registry(self.rows)
         self.body=dict(contractVersion=1,codeCommit='1'*40,dataCommit='2'*40,sourceDataCommit='3'*40,mediaCommit='4'*40,mediaVersion='sha256:'+sha(self.media),sourceTag=SEED['tag'],schemaVersion=self.d['schemaVersion'],rightsRegistrySha256=sha(self.reg),officialSha256=sha(self.raw),dataManifestSha256=sha(self.meta),mediaManifestSha256='a'*64,mediaSha256=sha(self.media),fileManifest={},formedAt='2026-11-28T00:00:00+00:00',verificationStatus='passed',rightsStatus='verified',publicationAuthorized=True)
         # Test-only mock attribution file derived using the same fixed formatting, not approval of real material.
@@ -42,6 +42,10 @@ class GateTests(unittest.TestCase):
         with self.assertRaises(ValueError):p.approved_data(self.raw+b' ',self.meta)
     def test_materialize_exact(self):
         a=self.materialize();b=self.materialize();self.assertEqual(a,b);self.assertEqual(a['official.json'],self.raw);self.assertEqual(a['visual-media.json'],self.media);self.assertEqual(set(a),p.SITE-{'release-manifest.json'})
+    def test_materialize_accepts_historical_code_without_custom_media(self):
+        code=dict(self.code);code.pop(CUSTOM_MEDIA)
+        files=p.materialize(code,self.raw,self.meta,self.media,self.reg)
+        self.assertNotIn(CUSTOM_MEDIA,files)
     def test_unapproved_rights(self):
         rows=copy.deepcopy(self.rows);rows[0]['publicAllowed']='NO'
         with self.assertRaisesRegex(ValueError,'unapproved'):self.materialize(registry=self.registry(rows))

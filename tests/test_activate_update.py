@@ -48,7 +48,7 @@ class ActivationTests(unittest.TestCase):
 
     def test_exact_baseline_and_site_assets(self):
         self.assert_old()
-        self.assertEqual(set(p.name for p in self.managed.site.iterdir()), set(mod.ASSETS)|{'official.json'})
+        self.assertEqual(set(p.name for p in self.managed.site.iterdir()), set(mod.SITE_ASSETS)|{'official.json'})
         self.assertFalse((self.managed.site/'backups').exists())
         with self.assertRaises(FileExistsError): self.managed.initialize(self.baseline)
 

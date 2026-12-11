@@ -8,7 +8,9 @@ from pathlib import Path
 import subprocess
 from collect_media import validate_pack, LOGO_STATUSES
 
-ASSETS = ('index.html', 'style.css', 'app.mjs', 'model.mjs', 'user.mjs', 'championship.mjs', 'media.mjs', 'visual-media.json', 'media-custom.json')
+ASSETS = ('index.html', 'style.css', 'app.mjs', 'model.mjs', 'user.mjs', 'championship.mjs', 'media.mjs', 'visual-media.json')
+CUSTOM_MEDIA = 'media-custom.json'
+SITE_ASSETS = ASSETS + (CUSTOM_MEDIA,)
 
 def parse_json(raw):
     def unique(pairs):
@@ -21,7 +23,7 @@ def parse_json(raw):
     return json.loads(raw.decode('utf-8'), object_pairs_hook=unique, parse_constant=lambda v: (_ for _ in ()).throw(ValueError('invalid number: '+v)))
 
 def preview_assets(root):
-    return {name: (Path(root)/'web'/'preview'/name).read_bytes() for name in ASSETS}
+    return {name: (Path(root)/'web'/'preview'/name).read_bytes() for name in SITE_ASSETS}
 
 def write_assets(directory, assets, expected):
     if set(assets) != set(expected):
@@ -71,7 +73,7 @@ def data_bytes(data):
 def code_provenance(root):
     root = Path(root)
     paths = ['tools/static_build.py', 'tools/build_preview.py', 'tools/prepare_publication.py', 'tools/collect_media.py', 'tools/validate_data.py', 'tools/persist_draft.py', 'tools/activate_update.py', 'tools/audit_championships.py', 'schemas/official.schema.json']
-    code = {'web/preview/'+k:sha((root/'web/preview'/k).read_bytes()) for k in ASSETS}
+    code = {'web/preview/'+k:sha((root/'web/preview'/k).read_bytes()) for k in SITE_ASSETS}
     code.update({k:sha((root/k).read_bytes()) for k in paths})
     head = None; commit = None
     try:

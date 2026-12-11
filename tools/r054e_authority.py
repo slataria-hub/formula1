@@ -8,7 +8,9 @@ import r054a_generation as g
 APP_BRANCH='f1-app'
 APP_REF='refs/remotes/origin/'+APP_BRANCH
 APP_FILES=frozenset({'app.mjs','style.css','index.html'})
+APP_DATA_FILES=frozenset({'media-custom.json'})
 APP_PATHS={'web/preview/'+n for n in APP_FILES}
+APP_DATA_PATHS={'web/preview/'+n for n in APP_DATA_FILES}
 APP_CONTRACT={'branch':APP_BRANCH,'files':sorted(APP_FILES),'approval':'owner_pinned_exact_app_state_v3'}
 CODE_KIND='F1_CODE_APPROVAL_V3'
 INTENT_KIND='F1_CODE_INTENT_V3'
@@ -153,10 +155,13 @@ def app_commit(root,target,signer,*,tip=False):
     """Only a protected app descendant of the exact signer, with non-UI tree unchanged."""
     m=a();g.hexid(target,40);g.hexid(signer,40);m.p.reachable(root,signer,target);m.p.reachable(root,target,APP_REF)
     if tip and m.p.git(root,'rev-parse',APP_REF).decode().strip()!=target:raise ValueError('application branch advanced')
-    if changed(root,signer,target)-APP_PATHS:raise ValueError('application changed trusted or non-UI files')
+    if changed(root,signer,target)-(APP_PATHS|APP_DATA_PATHS):raise ValueError('application changed trusted or non-UI files')
     for n in APP_PATHS:
         row=m.p.git(root,'ls-tree',target,'--',n).decode().split()
         if len(row)<4 or row[0]!='100644' or row[1]!='blob':raise ValueError('application asset type')
+    for n in APP_DATA_PATHS:
+        row=m.p.git(root,'ls-tree',target,'--',n).decode().split()
+        if row and (len(row)<4 or row[0] not in ('100644','100755') or row[1]!='blob'):raise ValueError('application data asset type')
     return target
 
 
@@ -164,7 +169,7 @@ def code_delta(old,new):
     if old.get('contractVersion',1)!=new.get('contractVersion',1) or old.get('contractVersion',1)==2 and any(old[k]!=new[k] for k in ('operationalSha256','operationalManifestSha256','operationalPolicySha256')):raise ValueError('code-only operational layer changed')
     if new['codeCommit']==old['codeCommit'] or any(old[k]!=new[k] for k in g.SAME):raise ValueError('code-only altered sporting or media inputs')
     f,h=old['fileManifest'],new['fileManifest'];delta={k for k in f if f[k]!=h.get(k)}
-    if set(f)!=set(h) or not delta or not delta<=APP_FILES:raise ValueError('code-only asset scope')
+    if set(f)!=set(h) or not delta or not delta<=(APP_FILES|APP_DATA_FILES):raise ValueError('code-only asset scope')
     return sorted(delta)
 
 
