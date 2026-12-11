@@ -84,7 +84,7 @@ def prepare(store,out,pol,pin,code,h,s):
     now=datetime.now(timezone.utc);client=Client(out/'private-operational-cache',now,max_requests=policy['maxRequests'])
     payload,coverage=l.poll(base,oldpayload,client,now,policy)
     forecast_changed=False
-    if pol['version'] in (5,6,7,8):
+    if pol['version'] in (5,6,7,8,9):
         import r17_authority as forecast
         forecast_changed=forecast.prepare_optional(base,df['official.json'],client,now,out,oldfiles)
     # Print counts/codes only, not rows or source response bodies.
@@ -201,9 +201,9 @@ def prepare_manual(store,out,pol,pin,code,h,s,oldfiles,old,manual,doc):
 
 def resolve(root,commit,pol,pin,code,ap,*,expected_baseline=None,expected_run=None,expected_state=None,proof_verifier=None):
     m=a();import r054c_continuity as c
-    need(pol['version'] in (4,5,6,7,8) and ap['kind'] in (KIND,CODE_KIND,MANUAL_KIND),'DUAL_AUTHORITY')
+    need(pol['version'] in (4,5,6,7,8,9) and ap['kind'] in (KIND,CODE_KIND,MANUAL_KIND),'DUAL_AUTHORITY')
     r=m.p.tree_files(root,commit,m.AUTO_FILES);d=m.parse_json(r['release.json']);m.p.descriptor_body(d);proof=m.parse_json(r['review.json'])
-    if 'forecastExtension' in d:need(pol['version'] in (5,6,7,8),'FORECAST_SIGNER_GENERATION')
+    if 'forecastExtension' in d:need(pol['version'] in (5,6,7,8,9),'FORECAST_SIGNER_GENERATION')
     need(d['contractVersion']==2 and (d['publicationAuthorized'],d['verificationStatus'],d['rightsStatus'])==(True,'passed','verified'),'DUAL_PUBLICATION_CONTRACT')
     expected=dict(kind=ap['kind'],decision='publish_dual_layer' if ap['kind']==KIND else 'publish_manual_reviewed' if ap['kind']==MANUAL_KIND else 'publish_code_only',policySha256=pin,trustedCommit=code,releaseId=d['releaseId'],reviewSha256=l.sha(r['review.json']),**{k:d[k] for k in g.CODE_FIELDS})
     need(set(ap)==set(expected)|{'baseline','runId','runAttempt','at','stateCommit'} and all(ap.get(k)==v for k,v in expected.items()) and m.canon(ap)==r['auto-approval.json'] and m.canon(proof)==r['review.json'],'DUAL_APPROVAL_BINDING')

@@ -8,14 +8,16 @@ import r054a_generation as g
 APP_BRANCH='f1-app'
 APP_REF='refs/remotes/origin/'+APP_BRANCH
 APP_FILES=frozenset({'app.mjs','style.css','index.html'})
+APP_DATA_FILES=frozenset({'media-custom.json'})
 APP_PATHS={'web/preview/'+n for n in APP_FILES}
+APP_DATA_PATHS={'web/preview/'+n for n in APP_DATA_FILES}
 APP_CONTRACT={'branch':APP_BRANCH,'files':sorted(APP_FILES),'approval':'owner_pinned_exact_app_state_v3'}
 CODE_KIND='F1_CODE_APPROVAL_V3'
 INTENT_KIND='F1_CODE_INTENT_V3'
 
 
 def a():return g.core()
-def modern(pol):return pol.get('version') in (2,3,4,5,6,7,8)
+def modern(pol):return pol.get('version') in (2,3,4,5,6,7,8,9)
 def sha(raw):return g.sha(raw)
 def canon(obj):return a().canon(obj)
 def validate_policy(raw,pin,code,old_validator):
@@ -49,10 +51,11 @@ def chain(store,pol,pin,code):
         if pol['version']==6 and (old['version']!=5 or any(pol[k]!=old[k] for k in ('basePolicy','intervalMinutes','application','codeOnly','manualAdmission','ownerRollback','interruptedRecovery','operational','forecast'))):raise ValueError('v6 predecessor semantics differ')
         if pol['version']==7 and (old['version']!=6 or any(pol[k]!=old[k] for k in ('basePolicy','intervalMinutes','application','codeOnly','manualAdmission','ownerRollback','interruptedRecovery','operational','forecast'))):raise ValueError('v7 predecessor semantics differ')
         if pol['version']==8 and (old['version']!=7 or any(pol[k]!=old[k] for k in ('basePolicy','intervalMinutes','application','codeOnly','manualAdmission','ownerRollback','interruptedRecovery','operational','forecast'))):raise ValueError('v8 predecessor semantics differ')
+        if pol['version']==9 and (old['version']!=8 or any(pol[k]!=old[k] for k in ('basePolicy','intervalMinutes','application','codeOnly','manualAdmission','ownerRollback','interruptedRecovery','operational','forecast'))):raise ValueError('v9 predecessor semantics differ')
         if pol['version']==4 and (old['version']!=3 or any(pol[k]!=old[k] for k in ('intervalMinutes','application','codeOnly','manualAdmission','ownerRollback','interruptedRecovery'))):raise ValueError('v4 predecessor semantics differ')
         if pol['version']==3 and old['version'] not in (2,3):raise ValueError('skip predecessor generation')
         if pol['version']==2 and old['version']!=1:raise ValueError('invalid legacy predecessor')
-        if old['version'] in (3,4,5,6,7,8) and old['application']!=pol['application']:raise ValueError('application scope changed without separate protocol')
+        if old['version'] in (3,4,5,6,7,8,9) and old['application']!=pol['application']:raise ValueError('application scope changed without separate protocol')
         pol,pin,code=old,pp,pc
 
 
@@ -98,7 +101,7 @@ def verify_lineage(store,head,pol,pin,code,*,current_anchor=True):
         if i==0:
             first=cursor
             if current_anchor:
-                if p['version'] in (3,4,5,6,7,8):require_migration_intent(oldhead,oldraw,p,ph,pc)
+                if p['version'] in (3,4,5,6,7,8,9):require_migration_intent(oldhead,oldraw,p,ph,pc)
                 else:g.owner_intent(oldhead,oldraw,pc,ph)
         tip=oldhead
     if first is None:raise ValueError('no migration boundary')
@@ -109,7 +112,7 @@ def prior_for_migration(store,pol,pin,code,head):
     m=a();rows=chain(store,pol,pin,code);prev,ph,pc=rows[1];raw,s=read_state(store,head,ph,pc);require_migration_intent(head,raw,pol,pin,code)
     import r054d_recovery as recovery
     require_quiescent_or_abandonable(store,s,ph,pc)
-    if prev['version'] in (3,4,5,6,7,8):verify_lineage(store,head,prev,ph,pc,current_anchor=False)
+    if prev['version'] in (3,4,5,6,7,8,9):verify_lineage(store,head,prev,ph,pc,current_anchor=False)
     elif prev['version']==2:
         # Verify the historic V1 -> V2 boundary without using the new generation's owner variables.
         verify_lineage(store,head,prev,ph,pc,current_anchor=False)
@@ -152,10 +155,13 @@ def app_commit(root,target,signer,*,tip=False):
     """Only a protected app descendant of the exact signer, with non-UI tree unchanged."""
     m=a();g.hexid(target,40);g.hexid(signer,40);m.p.reachable(root,signer,target);m.p.reachable(root,target,APP_REF)
     if tip and m.p.git(root,'rev-parse',APP_REF).decode().strip()!=target:raise ValueError('application branch advanced')
-    if changed(root,signer,target)-APP_PATHS:raise ValueError('application changed trusted or non-UI files')
+    if changed(root,signer,target)-(APP_PATHS|APP_DATA_PATHS):raise ValueError('application changed trusted or non-UI files')
     for n in APP_PATHS:
         row=m.p.git(root,'ls-tree',target,'--',n).decode().split()
         if len(row)<4 or row[0]!='100644' or row[1]!='blob':raise ValueError('application asset type')
+    for n in APP_DATA_PATHS:
+        row=m.p.git(root,'ls-tree',target,'--',n).decode().split()
+        if row and (len(row)<4 or row[0] not in ('100644','100755') or row[1]!='blob'):raise ValueError('application data asset type')
     return target
 
 
@@ -163,7 +169,7 @@ def code_delta(old,new):
     if old.get('contractVersion',1)!=new.get('contractVersion',1) or old.get('contractVersion',1)==2 and any(old[k]!=new[k] for k in ('operationalSha256','operationalManifestSha256','operationalPolicySha256')):raise ValueError('code-only operational layer changed')
     if new['codeCommit']==old['codeCommit'] or any(old[k]!=new[k] for k in g.SAME):raise ValueError('code-only altered sporting or media inputs')
     f,h=old['fileManifest'],new['fileManifest'];delta={k for k in f if f[k]!=h.get(k)}
-    if set(f)!=set(h) or not delta or not delta<=APP_FILES:raise ValueError('code-only asset scope')
+    if set(f)!=set(h) or not delta or not delta<=(APP_FILES|APP_DATA_FILES):raise ValueError('code-only asset scope')
     return sorted(delta)
 
 
@@ -198,7 +204,7 @@ def prepare_code(store,out,pol,pin,code,h,s):
 
 def code_files(root,commit,pol,pin,code,ap,*,expected_baseline=None,expected_run=None,expected_state=None,proof_verifier=None):
     m=a();import r054c_continuity as c
-    if pol['version'] not in (3,4,5,6,7,8):raise ValueError('wrong application authority')
+    if pol['version'] not in (3,4,5,6,7,8,9):raise ValueError('wrong application authority')
     r=m.p.tree_files(root,commit,m.AUTO_FILES);d=m.parse_json(r['release.json']);m.p.descriptor_body(d);proof=m.parse_json(r['review.json']);doc=proof['intent']
     expected=dict(kind=CODE_KIND,decision='publish_code_only',policySha256=pin,trustedCommit=code,releaseId=d['releaseId'],reviewSha256=sha(r['review.json']),**{k:d[k] for k in g.CODE_FIELDS})
     if set(ap)!=set(expected)|{'baseline','runId','runAttempt','at','stateCommit'} or any(ap.get(k)!=v for k,v in expected.items()) or canon(ap)!=r['auto-approval.json'] or canon(proof)!=r['review.json'] or (d['publicationAuthorized'],d['verificationStatus'],d['rightsStatus'])!=(True,'passed','verified'):raise ValueError('code approval binding')

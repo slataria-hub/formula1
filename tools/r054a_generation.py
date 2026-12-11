@@ -40,7 +40,7 @@ def old_policy(store,pol):
     if pol['basePolicy']!=old:raise ValueError('previous policy semantics changed')
     return old
 
-def seed(pol):return pol['basePolicy']['seed'] if pol.get('version') in (2,3,4,5,6,7,8) else pol['seed']
+def seed(pol):return pol['basePolicy']['seed'] if pol.get('version') in (2,3,4,5,6,7,8,9) else pol['seed']
 
 def intent(old_head,old_raw,new_code,new_pin):
     hexid(old_head,40);hexid(new_code,40);hexid(new_pin,64)
@@ -89,7 +89,7 @@ def migration_create(store,out,pol,pin,code):
     a.write_state(out/'state.json',migrated_state(s,h,pin,code,os.environ['GITHUB_RUN_ID'],a.stamp()))
 
 def migration_context(pol):
-    if pol.get('version') not in (2,3,4,5,6,7,8) or os.environ.get('GITHUB_EVENT_NAME')!='workflow_dispatch' or os.environ.get('F1_R054A_MIGRATE')!='true' or os.environ.get('F1_AUTO_ENABLED')!='false':raise ValueError('migration requires explicit dispatch and paused automation')
+    if pol.get('version') not in (2,3,4,5,6,7,8,9) or os.environ.get('GITHUB_EVENT_NAME')!='workflow_dispatch' or os.environ.get('F1_R054A_MIGRATE')!='true' or os.environ.get('F1_AUTO_ENABLED')!='false':raise ValueError('migration requires explicit dispatch and paused automation')
 
 def migration_commit(store,out,pol,pin,code):
     a=core();migration_context(pol);h=a.remote_head(store,a.STATE)

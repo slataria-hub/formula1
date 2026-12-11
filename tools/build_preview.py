@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import tempfile
 from validate_data import read, validate, ROOT
-from static_build import ASSETS, media_info, build_manifest, sha, parse_json, preview_assets, write_assets, code_provenance
+from static_build import SITE_ASSETS, media_info, build_manifest, sha, parse_json, preview_assets, write_assets, code_provenance
 
 def build(input_path, output, media=None, *, mode="local", media_manifest=None, synthetic=False, manifest=False, rehearsal=False):
     output = Path(output).resolve()
@@ -52,7 +52,7 @@ def build(input_path, output, media=None, *, mode="local", media_manifest=None, 
     output.parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix='.preview-', dir=output.parent))
     try:
-        write_assets(tmp, assets, set(ASSETS)|{'official.json'})
+        write_assets(tmp, assets, set(SITE_ASSETS)|{'official.json'})
         if manifest or mode == 'pages':
             provenance = code_provenance(ROOT)
             record = build_manifest(assets,data,info,code_commit=provenance['codeCommit'],mode='synthetic-draft' if synthetic else ('pages-private-rehearsal' if rehearsal else mode+'-draft'),input_sha=sha(input_raw),provenance=provenance)

@@ -9,12 +9,12 @@ import tempfile
 
 from activate_update import digest, json_bytes, parse, private_path
 from audit_championships import audit
-from build_preview import ASSETS
+from static_build import SITE_ASSETS
 from persist_draft import Store, verify, release_record
 from validate_data import ROOT
 from static_build import media_info, build_manifest, preview_assets, write_assets, code_provenance, sha
 
-SITE_FILES = set(ASSETS) | {'official.json', 'SOURCE.txt'}
+SITE_FILES = set(SITE_ASSETS) | {'official.json', 'SOURCE.txt'}
 BLOCKERS = ['independent historical acceptance pending', 'visual acceptance of exact build pending',
             'explicit publication approval absent', 'deployment and remote rollback not enabled']
 COMMIT = re.compile(r'[0-9a-f]{40}')
@@ -87,7 +87,7 @@ def verify_bundle(path, *, expected_commit=None, expected_sha=None):
     provenance=b.get('provenance')
     if not isinstance(provenance,dict) or provenance.get('codeCommit')!=report['codeCommit'] or not isinstance(provenance.get('sourceFiles'),dict) or provenance.get('sourceSha256')!=sha(json.dumps(provenance['sourceFiles'],sort_keys=True,separators=(',',':')).encode()):
         raise ValueError('invalid source provenance')
-    for name in set(ASSETS)-{'visual-media.json'}:
+    for name in set(SITE_ASSETS)-{'visual-media.json'}:
         if provenance['sourceFiles'].get('web/preview/'+name)!=digest((site/name).read_bytes()):
             raise ValueError('source provenance mismatch: '+name)
     if b != expected:
