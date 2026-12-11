@@ -5,7 +5,7 @@ Approval is an externally pinned exact SHA-256, not a boolean supplied by dispat
 import argparse, csv, io, json, os, re, subprocess, tempfile, shutil
 from datetime import datetime, timezone
 from pathlib import Path
-from static_build import ASSETS, parse_json, sha, media_info, write_assets
+from static_build import ASSETS, CUSTOM_MEDIA, SITE_ASSETS, parse_json, sha, media_info, write_assets
 from release_store import canon, record, require_id, load_files
 from validate_data import validate
 from activate_update import sports_digest
@@ -15,7 +15,8 @@ from media_catalog import inventory
 from repository_audit import inspect_bytes
 
 COMMIT=re.compile(r'[0-9a-f]{40}')
-SITE=set(ASSETS)|{'official.json','SOURCE.txt','release-manifest.json'}
+CODE_ASSETS=set(ASSETS)-{'visual-media.json'}
+SITE=set(SITE_ASSETS)|{'official.json','SOURCE.txt','release-manifest.json'}
 INPUT_FILES={'release.json','approval.json'}
 BODY_KEYS={'contractVersion','codeCommit','dataCommit','sourceDataCommit','mediaCommit','mediaVersion','sourceTag','schemaVersion','rightsRegistrySha256','officialSha256','dataManifestSha256','mediaManifestSha256','mediaSha256','fileManifest','formedAt','verificationStatus','rightsStatus','publicationAuthorized'}
 
@@ -41,6 +42,20 @@ def tree_files(root,commit,expected):
         found[name]=git(root,'cat-file','blob',oid)
     if set(found)!=expected:raise ValueError('incomplete input tree')
     return found
+
+
+def custom_media(raw):
+    value=parse_json(raw)
+    if set(value)!={'version','photos','logos'} or value['version']!=1 or any(not isinstance(value[k],dict) for k in ('photos','logos')):
+        raise ValueError('custom media contract')
+    for group in ('photos','logos'):
+        for item_id,item in value[group].items():
+            if not isinstance(item_id,str) or not item_id or len(item_id)>300 or not isinstance(item,dict):
+                raise ValueError('custom media identity')
+            if not set(item)<={'src','sha256','addedAt','author','license'} or not isinstance(item.get('src'),str) or not re.fullmatch(r'data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+',item['src']):
+                raise ValueError('custom media image')
+    if len(raw)>8*1024*1024:raise ValueError('custom media package too large')
+    return raw
 
 def approved_data(raw,raw_manifest):
     d=parse_json(raw);m=parse_json(raw_manifest)
@@ -81,7 +96,7 @@ def media_manifest(raw,registry,flags,official,source_tag,schema_version):
 
 def materialize(code,raw,meta,media,registry,descriptor=None):
     d,m=approved_data(raw,meta)
-    if set(code)!=set(ASSETS)-{'visual-media.json'}:raise ValueError('code allowlist mismatch')
+    if set(code) not in (CODE_ASSETS,CODE_ASSETS|{CUSTOM_MEDIA}):raise ValueError('code allowlist mismatch')
     rights=rights_check(media,code['media.mjs'],registry,d)
     # Publish explicit attribution; full registry stays in immutable media Git revision.
     lines=['F1DB (https://github.com/f1db/f1db), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).','Transformed by F1 Analytics: historical reconciliation and normalization.','Source: '+m['release']['tag'],'Media attribution:']
@@ -129,10 +144,14 @@ def resolve_inputs(root,d):
     except subprocess.CalledProcessError:reachable(root,d['codeCommit'],'refs/remotes/origin/f1-app')
     for key,branch in [('dataCommit','f1-approved-data'),('sourceDataCommit','f1-data'),('mediaCommit','f1-media')]:reachable(root,d[key],'refs/remotes/origin/'+branch)
     code={}
-    for n in set(ASSETS)-{'visual-media.json'}:
+    for n in CODE_ASSETS:
         entry=git(root,'ls-tree',d['codeCommit'],'web/preview/'+n).decode().split()
         if not entry or entry[0] not in ('100644','100755') or entry[1]!='blob':raise ValueError('unsafe code asset')
         code[n]=git(root,'show',d['codeCommit']+':web/preview/'+n)
+    entry=git(root,'ls-tree',d['codeCommit'],'web/preview/'+CUSTOM_MEDIA).decode().split()
+    if entry:
+        if entry[0] not in ('100644','100755') or entry[1]!='blob':raise ValueError('unsafe custom media asset')
+        code[CUSTOM_MEDIA]=custom_media(git(root,'show',d['codeCommit']+':web/preview/'+CUSTOM_MEDIA))
     df=tree_files(root,d['dataCommit'],{'official.json','manifest.json'})
     original=tree_files(root,d['sourceDataCommit'],{'official.json','manifest.json'})
     baseline=verify_draft(original['official.json'],parse_json(original['manifest.json']))

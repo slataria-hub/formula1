@@ -201,7 +201,7 @@ jobs:
   authority-migration:
     if: github.repository == 'slataria-hub/formula1' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.migrate_authority && !inputs.auto_publish && !inputs.rehearse_authority && !inputs.publish_code && !inputs.persist_draft && vars.F1_AUTO_ENABLED == 'false' && !inputs.manual_release_commit && !inputs.rollback_previous && !inputs.recover_interrupted
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: write
       attestations: write

@@ -9,6 +9,7 @@ PREVIOUS={'trustedCommit':'98360c217ae8e75cf18665e8213c2a55f5489f2b','policySha2
 PREVIOUS_V5={'trustedCommit':'9ec06b06062ae2c356dc871050a38a9ad80a7542','policySha256':'fa76f4eab56305b01bcd677ea9245cec95b8045f2cbd8d03990ae82266dddb15'}
 PREVIOUS_V6={'trustedCommit':'2e062d0e1007b2e6244367babc817268e1fb8d35','policySha256':'2987804600df59b56c4f2a22103e0df85121ceedfa31829ce933b6b3348fe7e7'}
 PREVIOUS_V7={'trustedCommit':'f65e8ed1b3fe59461be19037bffb4571c33a5159','policySha256':'354063e73cb2f25f2cac0444a8c11f4584b50e0df3c198c42fc019185881a46f'}
+PREVIOUS_V8={'trustedCommit':'a5db97a8117e3b0ccf6bb5a1a813173c38ebe238','policySha256':'ea76d9018936896c76de411d923fa8fd906dfd570b181cf7259cfaa51a6a1c02'}
 CAPABILITY={'extensionVersion':1,'schema':SCHEMA,'sources':['F1DB','jolpica'],'publicMedia':'circuits-only','unknownSource':'deny','training':'verified_f1db_only','entryEvidence':'complete_published_provisional_qualifying','rightsAdmission':'owner_pinned_review_v1','rawTelemetry':False,'modelWeights':False,'privatePaths':False,'personalData':False}
 EXT_FIELDS={'version','schema','payloadSha256','rightsReviewSha256','historicalSha256','modelVersion','phase','cutoffUTC','provenanceSha256','publicationAuthorized'}
 CODE_PRIOR=None
@@ -16,6 +17,12 @@ CODE_PRIOR=None
 def validate_policy(raw,pin,code,old_validator):
     import r054b_release as legacy
     d=json.loads(raw)
+    if d.get('version')==9:
+        need(sha(raw)==pin and d.get('previous')==PREVIOUS_V8 and d.get('forecast')==CAPABILITY,'V9_POLICY_CONTRACT')
+        need(re.fullmatch('[0-9a-f]{40}',code) and code!=PREVIOUS_V8['trustedCommit'],'V9_SIGNER_CONTEXT')
+        prev8=copy.deepcopy(d);prev8['version']=8;prev8['previous']=PREVIOUS_V7
+        validate_policy(canon(prev8),sha(canon(prev8)),code,old_validator)
+        return d
     if d.get('version')==8:
         need(sha(raw)==pin and d.get('previous')==PREVIOUS_V7 and d.get('forecast')==CAPABILITY,'V8_POLICY_CONTRACT')
         need(re.fullmatch('[0-9a-f]{40}',code) and code!=PREVIOUS_V7['trustedCommit'],'V8_SIGNER_CONTEXT')
@@ -69,7 +76,7 @@ def check_rights(rights,pin,payload):
     need(rights['evidence']['jolpica']['url']=='https://github.com/jolpica/jolpica-f1/blob/main/TERMS.md','JOLPICA_TERMS_URL')
 
 def verify_extension(d,proof,policy,rights_pin):
-    need(policy.get('version') in (5,6,7,8) and policy.get('forecast')==CAPABILITY,'FORECAST_NOT_ADMITTED_BY_POLICY')
+    need(policy.get('version') in (5,6,7,8,9) and policy.get('forecast')==CAPABILITY,'FORECAST_NOT_ADMITTED_BY_POLICY')
     payload=validate(proof['forecast']);ext=d['forecastExtension'];rights=proof['forecastRights']
     check_rights(rights,rights_pin,payload)
     need(ext=={'version':1,'schema':SCHEMA,'payloadSha256':sha(canon(payload)),'rightsReviewSha256':sha(canon(rights)),'historicalSha256':payload['historicalSha256'],'modelVersion':payload['modelVersion'],'phase':payload['phase'],'cutoffUTC':payload['cutoffUTC'],'provenanceSha256':sha(canon(payload['sourceEvidence'])),'publicationAuthorized':True},'FORECAST_EXTENSION_BINDING')
@@ -95,7 +102,7 @@ def materialize(root,d,proof,operational_policy,old_materialize):
 
 def attach(d,proof,files,payload,rights,policy,rights_pin):
     value=copy.deepcopy(payload);value['publicationAuthorized']=True;validate(value);check_rights(rights,rights_pin,value)
-    need(policy.get('forecast')==CAPABILITY and policy.get('version') in (5,6,7,8),'FORECAST_POLICY_REQUIRED')
+    need(policy.get('forecast')==CAPABILITY and policy.get('version') in (5,6,7,8,9),'FORECAST_POLICY_REQUIRED')
     body={k:v for k,v in copy.deepcopy(d).items() if k!='releaseId'};raw=canon(value)
     body['forecastExtension']={'version':1,'schema':SCHEMA,'payloadSha256':sha(raw),'rightsReviewSha256':sha(canon(rights)),'historicalSha256':value['historicalSha256'],'modelVersion':value['modelVersion'],'phase':value['phase'],'cutoffUTC':value['cutoffUTC'],'provenanceSha256':sha(canon(value['sourceEvidence'])),'publicationAuthorized':True}
     body['fileManifest']['forecast.json']={'bytes':len(raw),'sha256':sha(raw)}
@@ -109,7 +116,7 @@ def compose(root,base_descriptor,payload,old_release,operational_policy,at,old_c
     d,proof=old_compose(root,legacy,payload,old_release,operational_policy,at)
     if not os.environ.get('F1_AUTO_POLICY_SHA256'):return d,proof
     policy=active()
-    if policy.get('version') not in (5,6,7,8):return d,proof
+    if policy.get('version') not in (5,6,7,8,9):return d,proof
     if os.environ.get('F1_R054A_PUBLISH_CODE')=='true':
         if CODE_PRIOR is not None:
             prior_payload,prior_rights=CODE_PRIOR
@@ -129,7 +136,7 @@ def compose(root,base_descriptor,payload,old_release,operational_policy,at,old_c
 
 def prepare_code(store,out,pol,pin,code,h,s,old_prepare):
     global CODE_PRIOR
-    if pol['version'] not in (5,6,7,8):return old_prepare(store,out,pol,pin,code,h,s)
+    if pol['version'] not in (5,6,7,8,9):return old_prepare(store,out,pol,pin,code,h,s)
     import auto_release as m
     import r054c_continuity as continuity
     _,prior=continuity.prior_for_attempt(store,h,s,pin,code)
