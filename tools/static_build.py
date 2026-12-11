@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 from collect_media import validate_pack, LOGO_STATUSES
 
-ASSETS = ('index.html', 'style.css', 'app.mjs', 'model.mjs', 'user.mjs', 'championship.mjs', 'media.mjs', 'visual-media.json')
+ASSETS = ('index.html', 'style.css', 'app.mjs', 'model.mjs', 'user.mjs', 'championship.mjs', 'media.mjs', 'visual-media.json', 'media-custom.json')
 
 def parse_json(raw):
     def unique(pairs):
