@@ -293,3 +293,11 @@ body{font-size:14px;line-height:1.5}button,select{transition:background .15s,bor
 .settings-status{font-size:.85rem;opacity:.75;margin:.4rem 0}
 .attribution-footer{font-size:.75rem;opacity:.65;padding:1rem .5rem 2rem;line-height:1.6}
 .attribution-footer a{color:inherit;text-decoration:underline}
+.media-manager{margin:.5rem 0 1rem}
+.media-block{border-top:1px solid currentColor;border-color:color-mix(in srgb,currentColor 25%,transparent);padding:.6rem 0}
+.media-controls{display:flex;gap:.8rem;flex-wrap:wrap;align-items:end}
+.media-controls label{display:flex;flex-direction:column;gap:.25rem;font-size:.85rem}
+.media-row{display:flex;gap:.8rem;flex-wrap:wrap;align-items:center;margin-top:.5rem}
+.media-preview{width:56px;height:56px;object-fit:contain;border-radius:8px;background:rgba(127,127,127,.12)}
+.media-actions{display:flex;gap:.8rem;flex-wrap:wrap;align-items:center;margin-top:.6rem}
+.media-actions label{display:flex;gap:.4rem;align-items:center;font-size:.85rem}
